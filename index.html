@@ -497,17 +497,31 @@ body.light-mode .stat-row:hover {
   #print-area, #print-area * { visibility: visible; }
   #print-area { position: absolute; inset: 0; }
 }
+
+[data-col="C_Periph"]   { --sep: #FFF396; }
+[data-col="HDJ1"]       { --sep: #C9F07A; }
+[data-col="UNV1"]       { --sep: #F0D37A; }
+[data-col="USI1"]       { --sep: #F07AB5; }
+[data-col="BIPv"]       { --sep: #FFA89C; }
+[data-col="Garde"]      { --sep: #E08924; }
+[data-col="ReposGarde"] { --sep: #F0FBFF; }
+[data-col="BOX1"]       { --sep: #94a3b8; }
+
+td[data-col], th[data-col] { box-shadow: inset 2px 0 0 var(--sep, transparent); }
+
+/* Séparateur horizontal entre jours + on garde le séparateur vertical */
+tr.new-day td { box-shadow: inset 0 3px 0 -2px var(--gray), inset 2px 0 0 var(--sep, transparent); }
 	  
-[data-col="C_Periph"]   { border-left: 2px solid #FFF396 !important; }
+/*[data-col="C_Periph"]   { border-left: 2px solid #FFF396 !important; }
 [data-col="HDJ1"]       { border-left: 2px solid #C9F07A !important; }
 [data-col="UNV1"]       { border-left: 2px solid #F0D37A !important; }
 [data-col="USI1"]       { border-left: 2px solid #F07AB5 !important; }
 [data-col="BIPv"]       { border-left: 2px solid #FFA89C !important; }
 [data-col="Garde"]      { border-left: 2px solid #E08924 !important; }
 [data-col="ReposGarde"] { border-left: 2px solid #F0FBFF !important; }
-[data-col="BOX1"]       { border-left: 2px solid #94a3b8 !important; }
+[data-col="BOX1"]       { border-left: 2px solid #94a3b8 !important; }  */
 /* Séparateur horizontal entre chaque jour */
-tr.new-day td { box-shadow: inset 0 3px 0 -2px var(--gray); }
+/*tr.new-day td { box-shadow: inset 0 3px 0 -2px var(--gray); } */
 
   </style>
 </head>
