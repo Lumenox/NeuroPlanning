@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Distribution des bips (BIPv, BIPng, SAU)</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1d2733;--mut:#667385;--line:#d9dee5;--acc:#1f6f78;--red:#c0392b;--amb:#b9770e;--grn:#2e7d4f;--blu:#2563eb}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+h1{font-size:18px;margin:0 0 12px}h2{font-size:15px;margin:0 0 8px}h3{font-size:13px;margin:12px 0 6px}
+section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 14px;margin-bottom:12px}
+.row{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}
+label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:3px}
+label.ck{flex-direction:row;align-items:center;gap:6px}
+input,select,button,textarea{font:inherit;color:inherit}
+input[type=number],input[type=text],select,textarea{border:1px solid var(--line);border-radius:4px;padding:4px 6px;background:#fff}
+input[type=number]{width:84px}
+button{border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:4px;padding:6px 12px;cursor:pointer}
+button.ghost{background:#fff;color:var(--acc)}button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:13px}
+th,td{border:1px solid var(--line);padding:3px 7px;text-align:center;white-space:nowrap}
+th{background:#eef1f4;font-weight:600}td.l{text-align:left}
+.ok{color:var(--grn);font-weight:600}.bad{color:var(--red);font-weight:600}.amb{color:var(--amb);font-weight:600}
+.w{padding:3px 8px;margin:2px 0;border-left:3px solid;background:#fafbfc}
+.w.r{border-color:var(--red)}.w.o{border-color:var(--amb)}.w.i{border-color:var(--mut)}
+.note{background:#fff7e0;border:1px solid #e8d38a;border-radius:4px;padding:8px 10px;margin-bottom:12px}
+.mut{color:var(--mut)}#msg{min-height:18px;color:var(--red);font-size:12px}
+summary{cursor:pointer;list-style-position:inside}summary h2{display:inline}
+details{margin:4px 0}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px 16px;margin:6px 0 12px}
+td.s-x{background:#f1d6d2;color:#8a2a1f}td.s-abs{background:#e9e9ee;color:#666}td.s-pos{background:#dfe8f5;color:#27456f}
+td.s-m2{background:#fbe3c8}td.s-m1{background:#fdf0dc}td.s-p1{background:#dff1e4}td.s-p2{background:#c4e6cf}td.s-0{background:#fff}
+td.c-orig{font-style:italic;outline:1px dashed var(--mut);outline-offset:-3px}
+td.c-p0{background:#dfe8f5}td.c-p1{background:#fff}td.c-pen{background:#fdf0dc;font-weight:600}td.c-bad{background:#f1d6d2;font-weight:600}td.c-vide{background:#f1d6d2;color:var(--red)}
+td.bloc{background:#eadcf3}
+.cellin{width:74px;padding:2px 3px;text-align:center}.cellin.bad{background:#f1d6d2}
+progress{vertical-align:middle}
+.legend span{display:inline-block;padding:1px 8px;margin-right:6px;border:1px solid var(--line);border-radius:3px;font-size:12px}
+</style>
+</head>
+<body>
+<h1>Distribution des bips — BIPv, BIPng, SAU (HiGHS)</h1>
+<div class="note">Prototype. Les cases déjà remplies dans la sandbox ne sont jamais modifiées. Rien n'est écrit définitivement avant ta validation dans Neuroplanning. Ce document de référence : « Distribution des bips — étapes et règles ». Une règle absente du document n'est pas dans l'outil.</div>
+
+<section>
+  <h2>Données reçues</h2>
+  <div id="src" class="mut">Aucune donnée reçue : ouvre cet outil depuis l'onglet sandbox de Neuroplanning, ou charge un export JSON / une démo.</div>
+  <div class="row" style="margin-top:8px">
+    <label>Export JSON du message « rotations:init »<input type="file" id="f-json" accept=".json,application/json"></label>
+    <button id="b-demo" class="ghost" title="Génère un planning fictif de 6 semaines (2 semaines d'historique) pour essayer l'outil hors Neuroplanning">Charger une démo</button>
+  </div>
+  <div id="msg"></div>
+</section>
+
+<section>
+  <details>
+    <summary><h2>Paramètres</h2> <span class="mut">(valeurs de départ, tout est modifiable)</span></summary>
+    <div id="params"></div>
+    <button id="b-preset" class="ghost">Revenir aux valeurs par défaut</button>
+  </details>
+</section>
+
+<section>
+  <details>
+    <summary><h2>Matrice par médecin et par créneau</h2> <span class="mut">(lue depuis Supabase à terme ; ici modifiable à la main)</span></summary>
+    <div class="mut" style="margin:6px 0">Notation : ✗ impossible · −− évité fort · − évité · · neutre · + préféré · ++ fortement préféré · ★SAU SAU posé en phase 0 · ★ posé en phase 0, type choisi par l'optimisation · rot (ng) / rot (alt) rotation PU · valeurs par type : <code>v✗/ng−</code>, <code>v−−/ng−</code> · <code>✗*</code> = ✗ (règle MB reportée). Plusieurs médecins sur une ligne : <code>VPB, AC</code>.</div>
+    <div class="scroll" id="matrix"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="b-mx-reset" class="ghost">Matrice de départ (regles_bips.xlsx)</button>
+      <button id="b-mx-exp" class="ghost">Exporter JSON</button>
+      <label>Importer JSON<input type="file" id="f-mx" accept=".json"></label>
+    </div>
+    <label style="margin-top:8px">Coller depuis Excel (colonnes : médecin, groupe, puis les 10 créneaux Lu m … Ve a)
+      <textarea id="mx-paste" rows="3" style="width:100%"></textarea></label>
+    <button id="b-mx-paste" class="ghost" style="margin-top:4px">Appliquer le collage</button>
+  </details>
+</section>
+
+<section>
+  <h2>Lecture des données (étapes 1 et 2, sans calcul)</h2>
+  <div class="row"><label>Semaine<select id="wk"></select></label></div>
+  <h3>Éligibilité par médecin et créneau</h3>
+  <div class="legend mut"><span style="background:#f1d6d2">✗ matrice</span><span style="background:#e9e9ee">absent / repos</span><span style="background:#dfe8f5">déjà posté (colonne)</span><span style="background:#eadcf3">bloc salle (règle A)</span><span style="background:#fbe3c8">−− / −</span><span style="background:#dff1e4">+ / ++</span></div>
+  <div class="scroll" id="elig"></div>
+  <h3>Grille des blocs salle (≥ 6 cases en salle sur la semaine)</h3>
+  <div class="scroll" id="blocs"></div>
+  <h3>Phase 0 : cases posées</h3>
+  <div id="ph0"></div>
+</section>
+
+<section>
+  <div class="row">
+    <button id="b-run" title="Lance la distribution (HiGHS)">Distribuer les bips</button>
+    <button id="b-stop" class="ghost" disabled>Annuler</button>
+    <button id="b-send" disabled title="Envoie les cases vers la sandbox, qui les enregistre ensuite">Envoyer vers la sandbox</button>
+    <progress id="prog" max="100" value="0" hidden style="width:200px"></progress>
+    <span id="status" class="mut"></span>
+  </div>
+  <div id="convtxt" class="mut" style="margin-top:6px"></div>
+</section>
+<div id="out"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════════════
+//  0. UTILITAIRES ET CONSTANTES (repris de rotations_multi.html)
+// ═══════════════════════════════════════════════════════════════════════════════
+const $=s=>document.querySelector(s);
+const norm=s=>s==null?'':String(s).trim().toUpperCase();
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const JOURS=['Lundi','Mardi','Mercredi','Jeudi','Vendredi'];
+const CRENEAUX=JOURS.flatMap(j=>[j+'_matin',j+'_aprem']);
+const CRLAB=['Lu m','Lu a','Ma m','Ma a','Me m','Me a','Je m','Je a','Ve m','Ve a'];
+const BOX_COLS=['BOX1','BOX2','BOX3','BOX4','BOX5','BOX6','BOX7','BOX8','BOX9'];
+const POST=['C_Periph','C_Cogn','C_sup','C_int1','C_int2','HDJ1','HDJ2','HDJ3','HDJ_int1','HDJ_int2',
+  'UNV1','UNV2','UNV_int1','UNV_int2','USI1','USI2','USI_int1','USI_int2',
+  'BIPv','BIPng','BIP_int','SAU','Garde','Garde_int','Astr','Astr_int',...BOX_COLS];
+const SEAT_COLS=['BIPv','BIPng','SAU'];
+const ROOM_COLS=['C_Periph','C_Cogn','HDJ1','HDJ2','UNV1','UNV2','USI1','USI2'];
+const DUOS=[['C_Periph','C_Cogn'],['HDJ1','HDJ2'],['UNV1','UNV2'],['USI1','USI2']];
+const SEUIL_FIXE=6;            // = SEUIL_FIXE de rotations_multi : cases en salle sur la semaine => bloc
+const NONPART=new Set(['LF']); // hors partage du reste (avec le groupe 2 = PU)
+const HIGHS_BASES=['vendor/','https://cdn.jsdelivr.net/npm/highs@1.15.4/build/'];
+const LX=-9;                   // niveau « interdit »
+
+const parse=d=>{const [y,m,j]=d.split('-').map(Number);return new Date(y,m-1,j);};
+const fmt=t=>`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
+const wd=d=>(parse(d).getDay()+6)%7;
+const monday=d=>{const t=parse(d);t.setDate(t.getDate()-wd(d));return fmt(t);};
+const nextDay=d=>{const t=parse(d);t.setDate(t.getDate()+1);return fmt(t);};
+const addDays=(d,n)=>{const t=parse(d);t.setDate(t.getDate()+n);return fmt(t);};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  1. PARAMÈTRES (valeur par défaut, modifiables dans le panneau)
+// ═══════════════════════════════════════════════════════════════════════════════
+const PSPEC=[
+ ['Coûts (échelle de départ, rang 1 = le plus grave)',[
+  ['c_vide','1 · Siège vide',5000,'n','Coût d\'un siège laissé vide'],
+  ['c_vm','2 · BIPv matin et après-midi le même jour',1000,'n','Dernier recours'],
+  ['c_w','3 · Cumul 36039 (hors RN et SC sur leur SAU)',400,'n','Un même médecin sur BIPv + BIPng + SAU'],
+  ['c_A','4 · Trou dans un bloc salle (règle A)',250,'n','Médecin en bloc salle posté sur un créneau où il est libre. Dernier recours'],
+  ['c_B','4 · Surcumul salle en duo (règle B)',150,'n','Médecin en salle, posté aussi en bip l\'après-midi quand son duo est tenu par un autre. Dernier recours'],
+  ['c_cap','5 · Plafond hebdomadaire dépassé (par bip en trop)',50,'n',''],
+  ['c_eq','6 · Hors bande d\'équité (par bip d\'écart)',10,'n','Pénalité linéaire hors de la bande [plancher, plafond] autour de la cible'],
+  ['c_ve','Vendredi après-midi hors bande (par écart)',5,'n','Compteur séparé des vendredis après-midi'],
+  ['c_m2','7 · Case −−',3,'n',''],['c_m1','8 · Case −',1,'n',''],
+  ['c_p1','9 · Case + (bonus)',-0.5,'n',''],['c_p2','9 · Case ++ (bonus)',-1,'n',''],
+  ['c_rnsc','Bonus 36039 de RN et SC sur leur matin de SAU',-2,'n','Coût négatif = bonus. Ne s\'applique qu\'en mode regroupé']]],
+ ['Plafonds',[
+  ['capV','Plafond hebdomadaire BIPv',2,'n','Par médecin et par semaine, cases figées incluses'],
+  ['capNG','Plafond hebdomadaire BIPng',3,'n','Le SAU compte avec le BIPng en mode regroupé'],
+  ['capSAU','Plafond hebdomadaire SAU (mode séparé)',3,'n',''],
+  ['w_rnsc','Plafond 36039 de RN et SC',1,'n','Fractionnaire : 1 = par semaine, 0,5 = une semaine sur deux, 0 = désactivé. Jamais plus d\'un par semaine'],
+  ['w_autres','Plafond 36039 des autres médecins',0.25,'n','Sur W semaines : au plus plancher(plafond × W)']]],
+ ['Équité',[
+  ['coefPH','Coefficient PH+ (TG, HS, KY, AND) sur les BIPv',0.65,'n','60 à 70 %'],
+  ['coefAD','Coefficient AD, AT',0.8,'n',''],
+  ['etendre','Étendre le coefficient des PH+ à tous les bips',false,'b','']]],
+ ['Options',[
+  ['sauMode','SAU et BIPng',"regroupe",'s','Regroupé : le titulaire du BIPng tient aussi le SAU. Séparé : le SAU est un siège indépendant (3e quota), jamais le même médecin que le BIPng',[['regroupe','Regrouper'],['separe','Séparer']]],
+  ['regleA','Règle A (trou dans un bloc) autorisée',true,'b','Décocher = jamais'],
+  ['regleB','Règle B (double poste en duo) autorisée',true,'b','Décocher = jamais'],
+  ['puStart','Rotation PU : position de départ sans historique',0,'s','0 = VPB, 1 = AC, 2 = LCL, 3 = semaine sans PU (trou)',[[0,'VPB'],[1,'AC'],[2,'LCL'],[3,'Sans PU']]],
+  ['lclStart','LCL : type du prochain passage sans historique','ng','s','',[['ng','BIPng + SAU'],['v','BIPv']]]]],
+ ['Calcul',[
+  ['tempsMax','Temps maximal (s)',60,'n',''],
+  ['ecart','Écart à l\'optimum toléré (%)',1,'n','']]]
+];
+const PDEF={};PSPEC.forEach(g=>g[1].forEach(p=>PDEF[p[0]]=p[3]==='s'?p[2]:p[2]));
+let P=Object.assign({},PDEF);
+const LSP='bips_params_v1',LSM='bips_matrix_v1';
+try{const s=localStorage.getItem(LSP);if(s)Object.assign(P,JSON.parse(s));}catch(e){}
+function saveP(){try{localStorage.setItem(LSP,JSON.stringify(P));}catch(e){}}
+function renderParams(){
+  $('#params').innerHTML=PSPEC.map(([t,list])=>`<h3>${esc(t)}</h3><div class="pgrid">${list.map(p=>{
+    const [k,l,d,ty,tip,opts]=p,v=P[k];
+    if(ty==='b')return `<label class="ck" title="${esc(tip)}"><input type="checkbox" data-k="${k}" ${v?'checked':''}> ${esc(l)}</label>`;
+    if(ty==='s')return `<label title="${esc(tip)}">${esc(l)}<select data-k="${k}" data-s="1">${opts.map(o=>`<option value="${o[0]}" ${String(o[0])===String(v)?'selected':''}>${esc(o[1])}</option>`).join('')}</select></label>`;
+    return `<label title="${esc(tip)}">${esc(l)}<input type="number" step="any" data-k="${k}" value="${v}"></label>`;}).join('')}</div>`).join('');
+}
+$('#params').onchange=e=>{
+  const el=e.target.closest('[data-k]');if(!el)return;const k=el.dataset.k;
+  if(el.type==='checkbox')P[k]=el.checked;
+  else if(el.dataset.s)P[k]=(typeof PDEF[k]==='number')?Number(el.value):el.value;
+  else{const n=Number(el.value);if(Number.isFinite(n))P[k]=n;}
+  saveP();analyse();
+};
+$('#b-preset').onclick=()=>{P=Object.assign({},PDEF);saveP();renderParams();analyse();};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  2. MATRICE (médecin × 10 créneaux) : lecture, normalisation, édition
+// ═══════════════════════════════════════════════════════════════════════════════
+const MX_DEFAULT=[["RN", 1, ["★SAU", ".", "★SAU", ".", "★SAU", "✗", "✗", "✗", "✗", "✗"]], ["SC", 1, ["✗", "✗", "✗", "✗", ".", "✗", "✗", "✗", "★SAU", "+"]], ["LF", 1, ["✗", "✗", "✗", "✗", "✗", "✗", "★SAU", "✗", "✗", "✗"]], ["VPB, AC", 2, ["✗", "rot (ng)", "✗", "✗", "✗", "✗", "✗", "✗", "✗", "✗"]], ["LCL", 2, ["✗", "rot (v/ng alterné)", "✗", "✗", "✗", "✗", "✗", "✗", "✗", "✗"]], ["KY", 3, ["✗", "✗", "✗", "✗", "✗", "★", "✗", "✗", "✗", "✗"]], ["TG", 3, ["++", "✗", "·", "·", "·", "·", "·", "·", "·", "✗"]], ["HS", 3, ["✗", "✗", "✗", "✗", "✗", "✗", "✗", "−−", "++", "−−"]], ["AND", 3, ["✗", "+", "·", "v✗/ng−", "·", "·", "✗", "✗", "·", "·"]], ["AD", 4, ["·", "·", "·", "+", "✗", "✗", "·", "+", "·", "·"]], ["AT", 4, ["·", "·", "·", "v✗/ng−", "✗", "✗", "·", "·", "·", "·"]], ["AP", 5, ["✗", "✗", "✗", "✗", "✗", "✗", "++", "++", "✗", "✗"]], ["AG", 5, ["·", "·", "·", "✗", "·", "·", "·", "·", "·", "·"]], ["HL", 5, ["✗", "✗", "✗", "v✗/ng−", "·", "·", "·", "·", "−−", "−−"]], ["MB", 5, ["·", "·", "·", "·", "·", "·", "·", "·", "·", "✗*"]], ["FF", 5, ["·", "·", "✗", "v✗/ng−", "·", "·", "·", "✗", "·", "·"]], ["NB", 5, ["·", "·", "·", "v✗/ng−", "·", "·", "·", "·", "·", "·"]], ["EE", 5, ["·", "·", "·", "·", "·", "−", "·", "·", "·", "v−−/ng−"]], ["AyW", 5, ["✗", "·", "·", "v✗/ng−", "·", "✗", "·", "·", "·", "·"]], ["MZ", 5, ["·", "·", "·", "·", "·", "·", "·", "·", "·", "v−−/ng−"]], ["BL, IP", 5, ["·", "·", "·", ".", "·", "·", "·", "·", "·", "·"]], ["AZ", 5, ["·", "·", "·", "·", "·", "·", "·", "·", "·", "·"]]];
+let MAT=MX_DEFAULT.map(r=>({codes:String(r[0]),g:Number(r[1]),cells:r[2].slice()}));
+try{const s=localStorage.getItem(LSM);if(s){const j=JSON.parse(s);if(Array.isArray(j)&&j.length)MAT=j;}}catch(e){}
+function saveM(){try{localStorage.setItem(LSM,JSON.stringify(MAT));}catch(e){}}
+const levTok=t=>{t=t.trim();
+  if(t==='✗'||/^x$/i.test(t))return LX;if(t==='--')return -2;if(t==='-')return -1;
+  if(t==='++')return 2;if(t==='+')return 1;if(t===''||t==='.'||t==='·')return 0;return null;};
+// parseCell : renvoie {v,ng,p0,rot,ok} (v, ng : LX, -2, -1, 0, 1, 2)
+function parseCell(raw){
+  const o={v:0,ng:0,p0:null,rot:null,ok:true};
+  let s=String(raw==null?'':raw).trim().replace(/[−–—]/g,'-');
+  if(s==='None')s='';
+  if(/^★\s*SAU$/i.test(s)){o.p0='SAU';return o;}
+  if(s==='★'){o.p0='CHOIX';return o;}
+  if(/^rot/i.test(s)){o.rot=/alt/i.test(s)?'alt':'ng';o.v=LX;o.ng=LX;return o;}
+  if(s.endsWith('*'))s=s.slice(0,-1).trim();
+  if(s.includes('/')){
+    s.split('/').forEach(part=>{const m=/^(v|ng)\s*(.*)$/i.exec(part.trim());
+      if(!m){o.ok=false;return;}const l=levTok(m[2]);if(l===null){o.ok=false;return;}o[m[1].toLowerCase()]=l;});
+    return o;}
+  const l=levTok(s);if(l===null){o.ok=false;return o;}o.v=l;o.ng=l;return o;
+}
+let MATD={},MATLIST=[];   // MATD[code] = {code,g,cells:[parsed×10],raw:[…]}
+function buildMatd(){
+  MATD={};MATLIST=[];
+  MAT.forEach(r=>String(r.codes).split(/[,;]/).map(norm).filter(Boolean).forEach(c=>{
+    const d={code:c,g:Number(r.g)||5,cells:Array.from({length:10},(_,k)=>parseCell(r.cells[k])),raw:r.cells};
+    MATD[c]=d;MATLIST.push(d);}));
+}
+function renderMatrix(){
+  $('#matrix').innerHTML=`<table><tr><th>Médecin</th><th>Gr</th>${CRLAB.map(c=>`<th>${c}</th>`).join('')}</tr>`+
+   MAT.map((r,ri)=>`<tr><td><input class="cellin" style="width:90px" data-r="${ri}" data-f="codes" value="${esc(r.codes)}"></td>
+    <td><input class="cellin" style="width:36px" data-r="${ri}" data-f="g" value="${esc(r.g)}"></td>
+    ${r.cells.map((c,k)=>`<td><input class="cellin ${parseCell(c).ok?'':'bad'}" data-r="${ri}" data-k="${k}" value="${esc(c==='None'?'':c)}"></td>`).join('')}</tr>`).join('')+'</table>';
+}
+$('#matrix').onchange=e=>{
+  const el=e.target;if(el.dataset.r===undefined)return;const r=MAT[+el.dataset.r];
+  if(el.dataset.f==='codes')r.codes=el.value;else if(el.dataset.f==='g')r.g=Number(el.value)||5;else r.cells[+el.dataset.k]=el.value;
+  saveM();buildMatd();renderMatrix();analyse();
+};
+$('#b-mx-reset').onclick=()=>{MAT=MX_DEFAULT.map(r=>({codes:String(r[0]),g:Number(r[1]),cells:r[2].slice()}));saveM();buildMatd();renderMatrix();analyse();};
+$('#b-mx-exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(MAT,null,1)],{type:'application/json'}));a.download='matrice_bips.json';a.click();};
+$('#f-mx').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());if(!Array.isArray(j))throw 0;MAT=j;saveM();buildMatd();renderMatrix();analyse();}catch(x){$('#msg').textContent='JSON de matrice illisible.';}};
+$('#b-mx-paste').onclick=()=>{
+  const rows=$('#mx-paste').value.split(/\r?\n/).map(l=>l.split('\t')).filter(c=>c.length>=12&&Number.isFinite(Number(c[1])));
+  if(!rows.length){$('#msg').textContent='Collage : aucune ligne valide (médecin, groupe, 10 créneaux, séparés par des tabulations).';return;}
+  MAT=rows.map(c=>({codes:c[0].trim(),g:Number(c[1]),cells:c.slice(2,12).map(x=>x.trim())}));
+  saveM();buildMatd();renderMatrix();analyse();$('#msg').textContent='';
+};
+// Adaptateur provisoire pour une matrice envoyée par l'index (schéma Supabase à fixer) :
+// d.matriceBips = [{initiales, groupe, creneau (0..9 ou 'Lundi_matin'…), niveau_bipv, niveau_bipng}]
+function matFromHost(rows){
+  const by=new Map();
+  rows.forEach(r=>{const c=norm(r.initiales);if(!c)return;if(!by.has(c))by.set(c,{codes:c,g:Number(r.groupe)||5,cells:Array(10).fill('')});
+    const k=Number.isInteger(r.creneau)?r.creneau:CRENEAUX.indexOf(r.creneau);if(k<0||k>9)return;
+    const v=r.niveau_bipv??'',n=r.niveau_bipng??'';by.get(c).cells[k]=(v===n)?String(v):`v${v}/ng${n}`;});
+  return [...by.values()];
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  3. PRÉPARATION (créneaux, absences, repos, occupation, blocs salle)
+// ═══════════════════════════════════════════════════════════════════════════════
+let D={rows:[],absences:[],cols:[],medecins:[]},ORIG={},C=null,RES=null,lastSent=new Map(),running=false;
+function seatTypes(){return P.sauMode==='separe'?['v','ng','sau']:['v','ng'];}
+const TCOL={v:'BIPv',ng:'BIPng',sau:'SAU'};
+const TLAB={v:'BIPv',ng:'BIPng',sau:'SAU'};
+function prepare(){
+  const slots=D.rows.filter(r=>r.date&&wd(r.date)<5).sort((a,b)=>(a.date+a.heure).localeCompare(b.date+b.heure))
+    .map(r=>{const half=r.heure==='09:00:00'?'m':'a';return{r,key:r.date+'_'+r.heure,half,day:wd(r.date),crIdx:wd(r.date)*2+(half==='m'?0:1)};});
+  if(!slots.length)return{err:'Aucune ligne de planning reçue.'};
+  const absent=new Map();
+  D.absences.forEach(a=>D.cols.forEach(c=>{if(a[c]&&String(a[c]).trim()){const k=a.date+'_'+a.heure;if(!absent.has(k))absent.set(k,new Set());absent.get(k).add(norm(c));}}));
+  const repos=new Map();
+  D.rows.forEach(r=>{const g=norm(r.Garde);if(!g)return;const k=nextDay(r.date)+'_'+r.heure;if(!repos.has(k))repos.set(k,new Set());repos.get(k).add(g);});
+  const wk=new Map();slots.forEach((s,i)=>{const m=monday(s.r.date);if(!wk.has(m))wk.set(m,[]);wk.get(m).push(i);});
+  const weeks=[...wk.entries()].map(([mon,ix])=>({mon,ix}));
+  slots.forEach((s,i)=>{s.wi=weeks.findIndex(w=>w.ix.includes(i));});
+  const cur=slots.map(s=>({BIPv:norm(s.r.BIPv),BIPng:norm(s.r.BIPng),SAU:norm(s.r.SAU)}));
+  const occ=slots.map(s=>{const o=new Map();POST.forEach(c=>{if(SEAT_COLS.includes(c))return;const v=norm(s.r[c]);if(v){if(!o.has(v))o.set(v,[]);o.get(v).push(c);}});return o;});
+  // blocs salle : ≥ SEUIL_FIXE cases dans les colonnes de salle sur la semaine (comme prepare() de rotations_multi, mais pour tous les médecins)
+  const bloc={};
+  weeks.forEach((w,wi)=>{const cnt={};
+    w.ix.forEach(i=>ROOM_COLS.forEach(c=>{const v=norm(slots[i].r[c]);if(!v)return;const o=(cnt[v]??={});const g=c.replace(/\d+$|_.*$/,'');o[g]=(o[g]||0)+1;}));
+    Object.entries(cnt).forEach(([m,byG])=>{const n=Object.values(byG).reduce((a,b)=>a+b,0);if(n<SEUIL_FIXE)return;
+      const room=Object.entries(byG).sort((a,b)=>b[1]-a[1])[0][0];(bloc[m]??={})[wi]={room,n};});});
+  return{ctx:{slots,absent,repos,weeks,cur,orig:cur.map(x=>({...x})),occ,bloc,p0:slots.map(()=>({ng:false,sau:false})),placed:[],log:[],forced:[]}};
+}
+const isAbs=(i,m)=>C.absent.get(C.slots[i].key)?.has(m)||C.repos.get(C.slots[i].key)?.has(m);
+const freeForP0=(i,m)=>!isAbs(i,m)&&!(C.occ[i].get(m)||[]).length;   // les colonnes de siège ne comptent pas ici
+const slotLbl=i=>{const s=C.slots[i];return `${s.r.date} ${CRLAB[s.crIdx]}`;};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  4. PHASE 0 : cases figées (SAU du groupe 1, rotation PU, KY)
+// ═══════════════════════════════════════════════════════════════════════════════
+function putSeat(i,col,m,why){
+  if(C.cur[i][col])return false;C.cur[i][col]=m;C.placed.push({i,col,m,why});return true;}
+function phase0(){
+  const regroup=P.sauMode!=='separe';
+  // 1. SAU du groupe 1 (★SAU dans la matrice) ; en mode regroupé, le BIPng du même créneau suit
+  MATLIST.forEach(d=>d.cells.forEach((cell,k)=>{
+    if(cell.p0!=='SAU')return;
+    C.slots.forEach((s,i)=>{if(s.crIdx!==k)return;
+      const holds=C.cur[i].SAU===d.code;
+      if(!holds&&C.cur[i].SAU)return;                       // SAU déjà tenu par quelqu'un d'autre : intact
+      if(!freeForP0(i,d.code)){if(!holds)C.log.push({l:'o',m:`${slotLbl(i)} : SAU de ${d.code} libéré (absent, repos ou déjà posté), repris par l'optimisation.`});return;}
+      if(!holds)putSeat(i,'SAU',d.code,'SAU groupe 1');
+      if(regroup&&!C.cur[i].BIPng)putSeat(i,'BIPng',d.code,'BIPng associé au SAU');
+    });}));
+  // 2. rotation PU (cycle des médecins « rot » de la matrice puis une semaine sans PU)
+  const rotDocs=MATLIST.filter(d=>d.cells.some(c=>c.rot)),L=rotDocs.length+1;
+  const rotK=rotDocs.length?rotDocs[0].cells.findIndex(c=>c.rot):-1;
+  C.rot={docs:rotDocs,k:rotK};
+  if(rotDocs.length&&rotK>=0){
+    let pos=Number(P.puStart)%L,lcl=P.lclStart;
+    C.weeks.forEach((w,wi)=>{
+      const i=w.ix.find(j=>C.slots[j].crIdx===rotK);if(i===undefined)return;
+      let found=-1;rotDocs.forEach((d,ix)=>{if(C.cur[i].BIPv===d.code||C.cur[i].BIPng===d.code)found=ix;});
+      if(found>=0){pos=(found+1)%L;const d=rotDocs[found];
+        if(d.cells[rotK].rot==='alt')lcl=C.cur[i].BIPv===d.code?'ng':'v';return;}
+      const d=rotDocs[pos];
+      if(!d){pos=(pos+1)%L;return;}                          // semaine sans PU : trou rempli en phase 1
+      const alt=d.cells[rotK].rot==='alt',type=alt?lcl:'ng',col=type==='v'?'BIPv':'BIPng';
+      if(C.cur[i][col]){pos=(pos+1)%L;return;}               // déjà rempli par quelqu'un d'autre : le cycle avance
+      if(!freeForP0(i,d.code)){C.log.push({l:'o',m:`${slotLbl(i)} : passage PU de ${d.code} libéré (absent, repos ou déjà posté), repris par l'optimisation.`});pos=(pos+1)%L;return;}
+      putSeat(i,col,d.code,'rotation PU');
+      if(type==='ng'&&regroup&&!C.cur[i].SAU)putSeat(i,'SAU',d.code,'SAU associé au BIPng');
+      if(alt)lcl=lcl==='v'?'ng':'v';
+      pos=(pos+1)%L;
+    });
+  }
+  // 3. KY (★ seul) : le médecin est posé, le type est choisi par l'optimisation
+  MATLIST.forEach(d=>d.cells.forEach((cell,k)=>{if(cell.p0!=='CHOIX')return;
+    C.slots.forEach((s,i)=>{if(s.crIdx!==k)return;
+      if(C.cur[i].BIPv===d.code||C.cur[i].BIPng===d.code||C.cur[i].SAU===d.code)return;
+      if(!['v','ng'].some(t=>!holder(i,t)))return;           // les deux sièges sont déjà pris
+      if(!freeForP0(i,d.code)){C.log.push({l:'o',m:`${slotLbl(i)} : ${d.code} (★) libéré (absent, repos ou déjà posté).`});return;}
+      C.forced.push({i,m:d.code});});}));
+  // 4. cases de phase 0 reconnues d'après les données (exclues des compteurs de BIPng et de SAU)
+  C.slots.forEach((s,i)=>{
+    MATLIST.forEach(d=>{const cell=d.cells[s.crIdx];
+      if(cell.p0==='SAU'){
+        if(C.cur[i].SAU===d.code)C.p0[i].sau=true;
+        if(regroup&&(C.cur[i].BIPng||C.cur[i].SAU)===d.code)C.p0[i].ng=true;
+      }
+      if(cell.rot&&s.crIdx===rotK&&C.cur[i].BIPng===d.code)C.p0[i].ng=true;});
+    if(!regroup)C.p0[i].ng=C.p0[i].ng&&C.rot.docs.some(d=>C.cur[i].BIPng===d.code&&s.crIdx===rotK);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  5. MODÈLE LINÉAIRE EN NOMBRES ENTIERS (format LP lu par HiGHS, classe Model de rotations_multi)
+// ═══════════════════════════════════════════════════════════════════════════════
+class Model{
+  constructor(){this.lb=[];this.ub=[];this.int=[];this.c=[];this.rows=[];}
+  v(lb,ub,integer,cost){this.lb.push(lb);this.ub.push(ub);this.int.push(!!integer);this.c.push(cost||0);return this.lb.length-1;}
+  con(co,lo,hi){if(Object.keys(co).length)this.rows.push({co,lo,hi});}
+  toLP(){
+    const num=a=>String(Number(Math.abs(a).toPrecision(10)));
+    const expr=co=>{const p=[];Object.entries(co).forEach(([k,a],i)=>{p.push((a<0?'-':'+')+' '+num(a)+' x'+k);if(i%8===7)p.push('\n  ');});return p.join(' ');};
+    const obj={};this.c.forEach((a,k)=>{if(a!==0)obj[k]=a;});
+    const o=['Minimize',' obj: '+(Object.keys(obj).length?expr(obj):'0 x0'),'Subject To'];
+    this.rows.forEach((r,i)=>{
+      const e=expr(r.co);
+      if(r.lo===r.hi)o.push(` r${i}: ${e} = ${(r.lo<0?'-':'')+num(r.lo)}`);
+      else{if(r.lo>-Infinity)o.push(` r${i}a: ${e} >= ${(r.lo<0?'-':'')+num(r.lo)}`);if(r.hi<Infinity)o.push(` r${i}b: ${e} <= ${(r.hi<0?'-':'')+num(r.hi)}`);}
+    });
+    o.push('Bounds');
+    this.lb.forEach((l,k)=>o.push(` ${l<0?'-':''}${num(l)} <= x${k} <= ${this.ub[k]<0?'-':''}${num(this.ub[k])}`));
+    const g=[];this.int.forEach((t,k)=>{if(t)g.push(' x'+k);});
+    if(g.length){o.push('General');o.push(...g);}
+    o.push('End');return o.join('\n');
+  }
+}
+const WORKER_SRC=[
+ "let highs=null,cur=0;",
+ "const RE=/^\\s*[A-Z]?\\s+\\d+\\s+\\d+\\s+\\d+\\s+[\\d.]+%\\s+(\\S+)\\s+(\\S+)\\s+(\\S+)\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\s+([\\d.]+)s\\s*$/;",
+ "const LOGF=l=>{if(!cur)return;const m=RE.exec(l);if(m)postMessage({id:cur,log:{bound:parseFloat(m[1]),best:parseFloat(m[2]),gap:m[3],t:parseFloat(m[4])}});};",
+ "self.onmessage=async(e)=>{const {id,bases,lp,options}=e.data;",
+ " try{",
+ "  if(!highs){const errs=[];",
+ "   for(const b of bases){try{importScripts(b+'highs.js');highs=await Module({locateFile:f=>b+f,print:LOGF,printErr:()=>{}});break;}catch(x){errs.push(b+' : '+(x&&x.message||x));highs=null;}}",
+ "   if(!highs)throw new Error('HiGHS introuvable. '+errs.join(' | '));}",
+ "  if(lp==null){postMessage({id,ok:true});return;}",
+ "  cur=id;const sol=highs.solve(lp,options);cur=0;postMessage({id,ok:true,sol});",
+ " }catch(err){postMessage({id,ok:false,error:String(err&&err.message||err)});}",
+ "};"
+].join('\n');
+let worker=null,seq=0;const pending=new Map();
+function getWorker(){
+  if(worker)return worker;
+  worker=new Worker(URL.createObjectURL(new Blob([WORKER_SRC],{type:'text/javascript'})));
+  worker.onmessage=e=>{const p=pending.get(e.data.id);if(!p)return;if(e.data.log){if(p.onLog)p.onLog(e.data.log);return;}pending.delete(e.data.id);e.data.ok?p.res(e.data):p.rej(new Error(e.data.error));};
+  worker.onerror=e=>{pending.forEach(p=>p.rej(new Error('Erreur du calcul : '+(e.message||'worker'))));pending.clear();};
+  return worker;
+}
+function solveLP(lp,options,onLog){
+  return new Promise((res,rej)=>{const id=++seq;pending.set(id,{res,rej,onLog});
+    getWorker().postMessage({id,bases:HIGHS_BASES.map(b=>new URL(b,location.href).href),lp,options});});
+}
+function cancelSolve(){if(worker){worker.terminate();worker=null;}pending.forEach(p=>p.rej(new Error('Calcul annulé.')));pending.clear();}
+const val=(sol,k)=>{const c=sol.Columns&&sol.Columns['x'+k];return c?c.Primal:0;};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  6. RÈGLES : sièges, titulaires, coefficients, éligibilité
+// ═══════════════════════════════════════════════════════════════════════════════
+const levCost=l=>l===-2?P.c_m2:l===-1?P.c_m1:l===1?P.c_p1:l===2?P.c_p2:0;
+const LEVSYM={'-9':'✗','-2':'−−','-1':'−','0':'·','1':'+','2':'++'};
+// titulaire constant (déjà rempli ou posé en phase 0) d'un siège
+function holder(i,t){const c=C.cur[i];
+  if(t==='v')return c.BIPv;
+  if(t==='ng')return P.sauMode==='separe'?c.BIPng:(c.BIPng||c.SAU);
+  return c.SAU;}
+function constSeats(i,m){const c=C.cur[i];
+  return (c.BIPv===m?1:0)+(P.sauMode==='separe'?((c.BIPng===m?1:0)+(c.SAU===m?1:0)):((c.BIPng===m||c.SAU===m)?1:0));}
+const isRNSC=m=>MATD[m]&&MATD[m].g===1&&!NONPART.has(m);
+function coefOf(m,t){
+  const d=MATD[m];if(!d||NONPART.has(m)||d.g===2)return 0;
+  if(d.g===1)return 1;
+  if(d.g===3)return t==='v'?P.coefPH:(P.etendre?P.coefPH:1);
+  if(d.g===4)return P.coefAD;
+  return 1;}
+// duo : renvoie l'index du duo si le médecin est posté dans une colonne de duo dont l'autre colonne est tenue par un autre
+function duoOf(i,m,cols){
+  for(const [di,[a,b]] of DUOS.entries()){
+    const mine=cols.filter(c=>c===a||c===b);if(mine.length!==1||mine.length!==cols.length)continue;
+    const other=mine[0]===a?b:a,y=norm(C.slots[i].r[other]);
+    if(y&&y!==m)return di;}
+  return -1;}
+// éligibilité du médecin m au siège de type t au créneau i ; null si interdit
+function elig(i,m,t){
+  const d=MATD[m];if(!d)return null;const s=C.slots[i],cell=d.cells[s.crIdx];
+  if(cell.rot)return null;
+  const lvl=t==='v'?cell.v:cell.ng;if(lvl===LX)return null;
+  if(t==='sau'&&d.g===2)return null;
+  if(isAbs(i,m))return null;
+  let cost=levCost(lvl),A=false,B=-1;
+  const oc=C.occ[i].get(m)||[];
+  if(oc.length){
+    if(!P.regleB||s.half!=='a')return null;
+    B=duoOf(i,m,oc);if(B<0)return null;cost+=P.c_B;
+  }else if(P.regleA&&C.bloc[m]?.[s.wi]){A=true;cost+=P.c_A;}
+  if(constSeats(i,m)>0&&s.half==='a')return null;
+  return{cost,A,B,lvl};
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  7. CONSTRUCTION DU MODÈLE (phase 1)
+// ═══════════════════════════════════════════════════════════════════════════════
+function build(){
+  const M=new Model(),types=seatTypes(),K=types.length,Wn=C.weeks.length;
+  const V=[];                                  // variables x : {k,m,i,t,cost,A,B,lvl}
+  const byMI=new Map(),byMT=new Map(),bySeat=new Map();
+  const push=(map,key,r)=>{if(!map.has(key))map.set(key,[]);map.get(key).push(r);};
+  const EX={empties:[],caps:[],u:[],w:[],bands:[],miss:[]};
+  // 7.1 variables et sièges
+  C.slots.forEach((s,i)=>types.forEach(t=>{
+    if(holder(i,t))return;
+    const arr=[];
+    MATLIST.forEach(d=>{const e=elig(i,d.code,t);if(!e)return;
+      const k=M.v(0,1,true,e.cost),r={k,m:d.code,i,t,cost:e.cost,A:e.A,B:e.B,lvl:e.lvl};
+      V.push(r);arr.push(r);push(byMI,d.code+'|'+i,r);push(byMT,d.code+'|'+t,r);});
+    const ev=M.v(0,1,true,P.c_vide);EX.empties.push({k:ev,i,t});
+    const co={[ev]:1};arr.forEach(r=>co[r.k]=1);M.con(co,1,1);
+    bySeat.set(i+'|'+t,arr);
+  }));
+  // 7.2 un siège par médecin et par créneau ; 36039 (triple siège) le matin seulement
+  const wBy=new Map();                          // m|wi -> [w]
+  byMI.forEach((arr,key)=>{
+    const [m,is]=key.split('|'),i=+is,s=C.slots[i],cs=constSeats(i,m);
+    const co={};arr.forEach(r=>co[r.k]=1);
+    if(s.half==='m'){
+      const rn=isRNSC(m)&&MATD[m].cells[s.crIdx].p0==='SAU';          // RN/SC sur leur matin de SAU : voulu
+      const cost=rn?(P.sauMode!=='separe'?P.c_rnsc:0):P.c_w;
+      const w=M.v(0,1,true,cost);EX.w.push({k:w,m,i,rn});push(wBy,m+'|'+s.wi,w);
+      const c1=Object.assign({},co,{[w]:-(K-1)});M.con(c1,-Infinity,1-cs);
+      const c2=Object.assign({},co,{[w]:-K});M.con(c2,-cs,Infinity);
+    }else M.con(co,-Infinity,1-cs);
+  });
+  // 7.3 plafonds de 36039 (par semaine : 1 ; sur la fenêtre : plancher(plafond × W))
+  const wByM=new Map();wBy.forEach((ws,key)=>{const [m]=key.split('|');const co={};ws.forEach(w=>co[w]=1);M.con(co,-Infinity,1);
+    if(!wByM.has(m))wByM.set(m,[]);wByM.get(m).push(...ws);});
+  wByM.forEach((ws,m)=>{const cap=Math.floor((isRNSC(m)?P.w_rnsc:P.w_autres)*Wn+1e-9);const co={};ws.forEach(w=>co[w]=1);M.con(co,-Infinity,Math.max(0,cap));});
+  // 7.4 règle B : deux médecins d'un même duo ne sont jamais en bip en même temps
+  const duoV=new Map();V.forEach(r=>{if(r.B>=0)push(duoV,r.i+'|'+r.B,r);});
+  duoV.forEach(arr=>{if(arr.length<2)return;const co={};arr.forEach(r=>co[r.k]=1);M.con(co,-Infinity,1);});
+  // 7.5 plafond hebdomadaire par médecin, semaine et type (cases figées incluses)
+  const capOf={v:P.capV,ng:P.capNG,sau:P.capSAU};
+  const constWeek=(m,wi,t)=>C.weeks[wi].ix.filter(i=>holder(i,t)===m).length;
+  MATLIST.forEach(d=>types.forEach(t=>C.weeks.forEach((w,wi)=>{
+    const arr=(byMT.get(d.code+'|'+t)||[]).filter(r=>C.slots[r.i].wi===wi);if(!arr.length)return;
+    const e=M.v(0,50,false,P.c_cap);EX.caps.push({k:e,m:d.code,wi,t});
+    const co={[e]:-1};arr.forEach(r=>co[r.k]=1);M.con(co,-Infinity,capOf[t]-constWeek(d.code,wi,t));})));
+  // 7.6 BIPv matin et après-midi le même jour
+  MATLIST.forEach(d=>C.weeks.forEach((w,wi)=>{for(let j=0;j<5;j++){
+    const im=w.ix.find(i=>C.slots[i].crIdx===2*j),ia=w.ix.find(i=>C.slots[i].crIdx===2*j+1);if(im===undefined||ia===undefined)continue;
+    const vm=(byMI.get(d.code+'|'+im)||[]).filter(r=>r.t==='v'),va=(byMI.get(d.code+'|'+ia)||[]).filter(r=>r.t==='v');
+    const cm=holder(im,'v')===d.code?1:0,ca=holder(ia,'v')===d.code?1:0;
+    if(!(vm.length||cm)||!(va.length||ca)||!(vm.length||va.length))continue;
+    const u=M.v(0,1,true,P.c_vm);EX.u.push({k:u,m:d.code,im,ia});
+    const co={[u]:-1};vm.concat(va).forEach(r=>co[r.k]=1);M.con(co,-Infinity,1-cm-ca);}}));
+  // 7.7 équité : bande [plancher, plafond] autour de la cible, sur le cumul (déjà fait + fenêtre)
+  const isP0=(i,t)=>t==='v'?false:t==='ng'?C.p0[i].ng:C.p0[i].sau;
+  const done={},T={};
+  MATLIST.forEach(d=>done[d.code]={v:0,ng:0,sau:0,ve:0});
+  C.slots.forEach((s,i)=>types.forEach(t=>{const h=holder(i,t);if(h&&done[h]){if(!isP0(i,t))done[h][t]++;if(s.crIdx===9)done[h].ve++;}}));
+  types.forEach(t=>{
+    const part=MATLIST.filter(d=>coefOf(d.code,t)>0&&((byMT.get(d.code+'|'+t)||[]).length||done[d.code][t]>0));
+    let N=0;C.slots.forEach((s,i)=>{if(isP0(i,t))return;const h=holder(i,t);if(!h||coefOf(h,t)>0)N++;});
+    const sc=part.reduce((a,d)=>a+coefOf(d.code,t),0);
+    T[t]={N,sc,tau:sc?N/sc:0,part:new Set(part.map(d=>d.code))};
+    part.forEach(d=>{const tg=coefOf(d.code,t)*T[t].tau,lo=Math.floor(tg+1e-9),hi=Math.ceil(tg-1e-9);
+      const arr=byMT.get(d.code+'|'+t)||[];const dp=M.v(0,1000,false,P.c_eq),dm=M.v(0,1000,false,P.c_eq);
+      EX.bands.push({m:d.code,t,tg,lo,hi,dp,dm});
+      const c1={[dp]:-1},c2={[dm]:1};arr.forEach(r=>{c1[r.k]=1;c2[r.k]=1;});
+      M.con(c1,-Infinity,hi-done[d.code][t]);M.con(c2,lo-done[d.code][t],Infinity);});});
+  // vendredis après-midi : compteur à part, poids égaux
+  {const ve=C.slots.map((s,i)=>i).filter(i=>C.slots[i].crIdx===9);
+   if(ve.length){
+     const vv=m=>V.filter(r=>r.m===m&&C.slots[r.i].crIdx===9);
+     const part=MATLIST.filter(d=>coefOf(d.code,'ng')>0&&(vv(d.code).length||done[d.code].ve>0));
+     let N=0;ve.forEach(i=>types.forEach(t=>{const h=holder(i,t);if(!h||coefOf(h,'ng')>0)N++;}));
+     if(part.length){const tg=N/part.length,lo=Math.floor(tg+1e-9),hi=Math.ceil(tg-1e-9);T.ve={N,tg,part:new Set(part.map(d=>d.code))};
+       part.forEach(d=>{const arr=vv(d.code);const dp=M.v(0,1000,false,P.c_ve),dm=M.v(0,1000,false,P.c_ve);
+         EX.bands.push({m:d.code,t:'ve',tg,lo,hi,dp,dm});
+         const c1={[dp]:-1},c2={[dm]:1};arr.forEach(r=>{c1[r.k]=1;c2[r.k]=1;});
+         M.con(c1,-Infinity,hi-done[d.code].ve);M.con(c2,lo-done[d.code].ve,Infinity);});}}}
+  // 7.8 KY (★) : posé, type choisi par l'optimisation
+  C.forced.forEach(f=>{const arr=(byMI.get(f.m+'|'+f.i)||[]);
+    if(!arr.length){EX.miss.push({k:-1,m:f.m,i:f.i});return;}
+    const ms=M.v(0,1,true,3000);EX.miss.push({k:ms,m:f.m,i:f.i});
+    const co={[ms]:1};arr.forEach(r=>co[r.k]=1);M.con(co,1,1);});
+  return{M,V,EX,T,done,types};
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  8. LANCEMENT, EXTRACTION, JOURNAL « À ARBITRER »
+// ═══════════════════════════════════════════════════════════════════════════════
+function convAdd(l){
+  const f=Number.isFinite(l.best);
+  $('#convtxt').textContent=`${Math.round(l.t)} s · ${f?'meilleur coût '+l.best.toFixed(2):'pas encore de solution complète'} · borne ${Number.isFinite(l.bound)?l.bound.toFixed(2):'—'} · écart ${l.gap}`;
+}
+async function optimize(){
+  if(running)return;
+  if(!D.rows.length){$('#msg').textContent='Aucune donnée reçue.';return;}
+  const pr=prepare();if(pr.err){$('#msg').textContent=pr.err;return;}
+  if(!MATLIST.length){$('#msg').textContent='Matrice vide.';return;}
+  C=pr.ctx;phase0();
+  running=true;$('#b-run').disabled=true;$('#b-stop').disabled=false;$('#b-send').disabled=true;$('#msg').textContent='';
+  const prog=$('#prog');prog.hidden=false;prog.value=0;const t0=Date.now();
+  const tick=setInterval(()=>{const t=(Date.now()-t0)/1000;prog.value=Math.min(100,100*t/P.tempsMax);$('#status').textContent=`Calcul en cours (${Math.round(t)} s, au plus ${P.tempsMax} s)`;},500);
+  try{
+    const B=build();$('#convtxt').textContent='';
+    const r=await solveLP(B.M.toLP(),{output_flag:true,log_to_console:true,time_limit:P.tempsMax,mip_rel_gap:P.ecart/100},convAdd);
+    const st=r.sol.Status;
+    if(/infeasible/i.test(st))throw new Error(`Modèle infaisable (${st}).`);
+    if(!r.sol.Columns||!Object.keys(r.sol.Columns).length)throw new Error(`Aucune solution trouvée (${st}). Augmente le temps de calcul.`);
+    RES=extract(r.sol,B,st);RES.sec=Math.round((Date.now()-t0)/1000);
+    $('#status').textContent=`Terminé en ${RES.sec} s.`;
+  }catch(err){RES=null;$('#msg').textContent=err.message;$('#status').textContent='';}
+  finally{clearInterval(tick);prog.hidden=true;running=false;$('#b-run').disabled=false;$('#b-stop').disabled=true;}
+  renderResult();updateSend();
+}
+function extract(sol,B,status){
+  const types=B.types,regroup=P.sauMode!=='separe';
+  const fin=C.slots.map((s,i)=>({BIPv:C.cur[i].BIPv,BIPng:C.cur[i].BIPng,SAU:C.cur[i].SAU}));
+  const src=C.slots.map((s,i)=>({BIPv:C.orig[i].BIPv?'orig':C.cur[i].BIPv?'p0':'',BIPng:C.orig[i].BIPng?'orig':C.cur[i].BIPng?'p0':'',SAU:C.orig[i].SAU?'orig':C.cur[i].SAU?'p0':''}));
+  const flag=C.slots.map(()=>({BIPv:null,BIPng:null,SAU:null}));
+  const J=[];  // journal : {rank,l,txt}
+  B.V.forEach(r=>{if(val(sol,r.k)<0.5)return;
+    const col=TCOL[r.t];fin[r.i][col]=r.m;src[r.i][col]='p1';
+    if(r.t==='ng'&&regroup&&!fin[r.i].SAU){fin[r.i].SAU=r.m;src[r.i].SAU='p1';}
+    if(r.A){flag[r.i][col]='A';J.push({rank:4,txt:`${slotLbl(r.i)} · ${TLAB[r.t]} : ${r.m} est en bloc salle cette semaine (règle A, trou dans un bloc, ${P.c_A}).`});}
+    if(r.B>=0){flag[r.i][col]='B';J.push({rank:4,txt:`${slotLbl(r.i)} · ${TLAB[r.t]} : ${r.m} est aussi posté en salle (règle B, double poste en duo, ${P.c_B}).`});}});
+  B.EX.empties.forEach(e=>{if(val(sol,e.k)>0.5){J.push({rank:1,txt:`${slotLbl(e.i)} : siège ${TLAB[e.t]} vide (${P.c_vide}).`});}});
+  B.EX.u.forEach(u=>{if(val(sol,u.k)>0.5)J.push({rank:2,txt:`${C.slots[u.im].r.date} : ${u.m} en BIPv matin et après-midi (${P.c_vm}).`});});
+  B.EX.w.forEach(w=>{if(val(sol,w.k)>0.5){if(w.rn)J.push({rank:9,txt:`${slotLbl(w.i)} : ${w.m} cumule SAU, BIPng et BIPv (36039 voulu pour RN/SC).`});
+    else J.push({rank:3,txt:`${slotLbl(w.i)} : ${w.m} cumule BIPv, BIPng et SAU (36039, ${P.c_w}).`});}});
+  B.EX.caps.forEach(c=>{if(val(sol,c.k)>0.5)J.push({rank:5,txt:`Semaine du ${C.weeks[c.wi].mon} : ${c.m} dépasse le plafond hebdomadaire de ${TLAB[c.t]} de ${Math.round(val(sol,c.k))} (${P.c_cap} par bip).`});});
+  B.EX.miss.forEach(m=>{if(m.k<0||val(sol,m.k)>0.5)J.push({rank:2,txt:`${slotLbl(m.i)} : ${m.m} (★) n'a pu être posté sur aucun siège.`});});
+  // compteurs finaux recalculés d'après la grille
+  const isP0=(i,t)=>t==='v'?false:t==='ng'?C.p0[i].ng:C.p0[i].sau;
+  const cnt={};MATLIST.forEach(d=>cnt[d.code]={v:0,ng:0,sau:0,ve:0,tot:0,wk:C.weeks.map(()=>0)});
+  C.slots.forEach((s,i)=>types.forEach(t=>{const h=t==='ng'&&regroup?(fin[i].BIPng||fin[i].SAU):fin[i][TCOL[t]];
+    if(h&&cnt[h]){if(!isP0(i,t))cnt[h][t]++;cnt[h].tot++;cnt[h].wk[s.wi]++;if(s.crIdx===9)cnt[h].ve++;}}));
+  B.EX.bands.forEach(b=>{const o=b.t==='ve'?cnt[b.m].ve:cnt[b.m][b.t];
+    if(o<b.lo||o>b.hi)J.push({rank:6,txt:`${b.m} · ${b.t==='ve'?'vendredis après-midi':TLAB[b.t]} : ${o} obtenu pour une cible de ${b.tg.toFixed(2)} (bande ${b.lo} à ${b.hi}).`});});
+  J.sort((a,b)=>a.rank-b.rank);
+  const edits=[];
+  C.slots.forEach((s,i)=>SEAT_COLS.forEach(col=>{if(!C.orig[i][col]&&fin[i][col])edits.push({id:s.r.id,date:s.r.date,heure:s.r.heure,col,value:ORIG[fin[i][col]]||fin[i][col]});}));
+  return{fin,src,flag,J,cnt,edits,T:B.T,types,status,done:B.done,bands:B.EX.bands};
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  9. AFFICHAGE : lecture des données, résultats, transparence
+// ═══════════════════════════════════════════════════════════════════════════════
+function analyse(){
+  if(!D.rows.length){return;}
+  if(RES){RES=null;$('#out').innerHTML='';updateSend();}
+  const pr=prepare();if(pr.err){$('#elig').textContent=pr.err;return;}
+  C=pr.ctx;phase0();
+  const sel=$('#wk'),old=sel.value;
+  sel.innerHTML=C.weeks.map((w,wi)=>`<option value="${wi}">Semaine du ${w.mon}</option>`).join('');
+  if(old&&+old<C.weeks.length)sel.value=old;
+  renderElig();
+  // blocs
+  const ms=Object.keys(C.bloc).sort();
+  $('#blocs').innerHTML=ms.length?`<table><tr><th>Médecin</th>${C.weeks.map(w=>`<th>${w.mon.slice(5)}</th>`).join('')}</tr>`+
+    ms.map(m=>`<tr><td class="l">${esc(m)}</td>${C.weeks.map((w,wi)=>{const b=C.bloc[m][wi];return b?`<td class="bloc">${b.room} ${b.n}/10</td>`:'<td></td>';}).join('')}</tr>`).join('')+'</table>':'<span class="mut">Aucun bloc détecté.</span>';
+  // phase 0
+  const lines=C.placed.map(p=>`<div class="w i">${slotLbl(p.i)} · ${p.col} : ${esc(p.m)} <span class="mut">(${p.why})</span></div>`)
+    .concat(C.forced.map(f=>`<div class="w i">${slotLbl(f.i)} : ${esc(f.m)} posé, type BIPv ou BIPng choisi par l'optimisation</div>`))
+    .concat(C.log.map(x=>`<div class="w ${x.l}">${esc(x.m)}</div>`));
+  const miss=MATLIST.filter(d=>D.medecins.length&&!D.medecins.includes(d.code)).map(d=>d.code);
+  if(miss.length)lines.push(`<div class="w o">Médecins de la matrice absents des colonnes de la sandbox : ${esc(miss.join(', '))}.</div>`);
+  $('#ph0').innerHTML=lines.join('')||'<span class="mut">Aucune case posée en phase 0.</span>';
+}
+function renderElig(){
+  const wi=+$('#wk').value||0,w=C.weeks[wi];if(!w)return;
+  const rows=MATLIST.map(d=>`<tr><td class="l">${esc(d.code)}</td>${Array.from({length:10},(_,k)=>{
+    const i=w.ix.find(j=>C.slots[j].crIdx===k);if(i===undefined)return '<td></td>';
+    const cell=d.cells[k];let cls='s-0',txt='·';
+    const oc=C.occ[i].get(d.code)||[];
+    if(isAbs(i,d.code)){cls='s-abs';txt=C.absent.get(C.slots[i].key)?.has(d.code)?'abs':'repos';}
+    else if(cell.p0==='SAU'){cls='s-p2';txt='★SAU';}
+    else if(cell.p0==='CHOIX'){cls='s-p2';txt='★';}
+    else if(cell.rot){cls='s-p2';txt='rot';}
+    else if(cell.v===LX&&cell.ng===LX){cls='s-x';txt='✗';}
+    else if(oc.length){cls='s-pos';txt=oc[0];}
+    else{const a=cell.v,b=cell.ng;txt=a===b?LEVSYM[a]:`v${LEVSYM[a]}/ng${LEVSYM[b]}`;
+      const mn=Math.min(a===LX?0:a,b===LX?0:b),mx=Math.max(a,b);cls=mn<=-2?'s-m2':mn===-1?'s-m1':mx===2?'s-p2':mx===1?'s-p1':'s-0';
+      if(C.bloc[d.code]?.[wi]){cls='bloc';txt+=' ▣';}}
+    const h=['BIPv','BIPng','SAU'].filter(c=>C.cur[i][c]===d.code);
+    if(h.length)txt+=' ['+h.join('+')+']';
+    return `<td class="${cls}">${esc(txt)}</td>`;}).join('')}</tr>`).join('');
+  $('#elig').innerHTML=`<table><tr><th>Médecin</th>${CRLAB.map(c=>`<th>${c}</th>`).join('')}</tr>${rows}</table><div class="mut">Les crochets indiquent un siège déjà rempli (sandbox ou phase 0).</div>`;
+}
+$('#wk').onchange=()=>{if(C)renderElig();};
+function renderResult(){
+  const out=$('#out');if(!RES){out.innerHTML='';return;}
+  const types=RES.types,regroup=P.sauMode!=='separe';
+  let h='';
+  const reds=RES.J.filter(j=>j.rank<9),infos=RES.J.filter(j=>j.rank===9);
+  h+=`<section><h2>À arbitrer (${reds.length})</h2>${reds.length?reds.map(j=>`<div class="w ${j.rank<=3?'r':'o'}">${esc(j.txt)}</div>`).join(''):'<span class="ok">Aucune entorse aux règles.</span>'}
+   ${infos.length?`<h3>Informations</h3>${infos.map(j=>`<div class="w i">${esc(j.txt)}</div>`).join('')}`:''}
+   <div class="mut" style="margin-top:6px">Ordre des derniers recours, du moins grave au plus grave : plafond hebdomadaire, règle B (surcumul salle) et règle A (trou dans un bloc), cumul 36039, BIPv matin et après-midi, siège vide. Les écarts d'équité (rang 6) sont listés avec eux.</div></section>`;
+  // grille par semaine
+  h+=`<section><h2>Distribution par semaine</h2><div class="legend mut"><span style="background:#fff;font-style:italic;outline:1px dashed #999">déjà rempli</span><span style="background:#dfe8f5">phase 0</span><span>phase 1</span><span style="background:#fdf0dc">règle A ou B</span><span style="background:#f1d6d2">siège vide</span></div>`;
+  C.weeks.forEach((w,wi)=>{
+    h+=`<details ${wi===0||RES.edits.some(e=>C.slots.find(s=>s.r.id===e.id)?.wi===wi)?'':''}><summary><b>Semaine du ${w.mon}</b></summary><div class="scroll"><table><tr><th>Créneau</th><th>BIPv</th><th>BIPng</th>${types.includes('sau')||true?'<th>SAU</th>':''}</tr>`+
+     w.ix.map(i=>{const s=C.slots[i];return `<tr><td class="l">${CRLAB[s.crIdx]} ${s.r.date.slice(5)}</td>${SEAT_COLS.map(col=>{
+       const m=RES.fin[i][col],sr=RES.src[i][col],fl=RES.flag[i][col];
+       let cls=!m?'c-vide':fl?'c-pen':sr==='orig'?'c-orig':sr==='p0'?'c-p0':'c-p1';
+       return `<td class="${cls}">${m?esc(m):'—'}</td>`;}).join('')}</tr>`;}).join('')+'</table></div></details>';});
+  h+='</section>';
+  // tableau par médecin
+  const col=(t,m)=>{const b=RES.bands.find(x=>x.m===m&&x.t===t);const o=RES.cnt[m][t];
+    const done=RES.done[m][t];
+    if(!b)return `<td>${o}</td><td class="mut">—</td><td class="mut">—</td>`;
+    const ec=o-b.tg;return `<td>${o}</td><td>${b.tg.toFixed(2)}</td><td class="${o<b.lo||o>b.hi?'amb':''}">${ec>0?'+':''}${ec.toFixed(2)}</td>`;};
+  h+=`<section><h2>Tableau par médecin</h2><div class="mut">Obtenu = déjà fait + posé par l'outil, hors cases de phase 0 pour BIPng et SAU. « Total » compte tout (phase 0 comprise). Équité calculée sur toute la période envoyée.</div><div class="scroll"><table><tr><th rowspan="2">Médecin</th><th rowspan="2">Gr</th>${types.map(t=>`<th colspan="3">${TLAB[t]}</th>`).join('')}<th colspan="3">Ve après-midi</th><th rowspan="2">Total</th></tr>
+   <tr>${types.map(()=>'<th>obtenu</th><th>cible</th><th>écart</th>').join('')}<th>obtenu</th><th>cible</th><th>écart</th></tr>`+
+   MATLIST.map(d=>`<tr><td class="l">${esc(d.code)}</td><td>${d.g}</td>${types.map(t=>col(t,d.code)).join('')}${col('ve',d.code)}<td>${RES.cnt[d.code].tot}</td></tr>`).join('')+'</table></div>';
+  // contrôle des coefficients par groupe
+  const grp=[['RN, SC',m=>isRNSC(m)],['PH+ (g3)',m=>MATD[m].g===3],['AD, AT',m=>MATD[m].g===4],['Troupeau (g5)',m=>MATD[m].g===5]];
+  const avg=(f,t)=>{const l=MATLIST.filter(d=>f(d.code)&&coefOf(d.code,t)>0&&RES.T[t]?.part.has(d.code));return l.length?l.reduce((a,d)=>a+RES.cnt[d.code][t],0)/l.length:null;};
+  const ref={};types.forEach(t=>ref[t]=avg(grp[3][1],t));
+  h+=`<h3>Contrôle des coefficients de groupe</h3><table><tr><th>Groupe</th>${types.map(t=>`<th>${TLAB[t]} moyen</th><th>rapport au troupeau</th>`).join('')}</tr>`+
+   grp.map(([n,f])=>`<tr><td class="l">${n}</td>${types.map(t=>{const a=avg(f,t);return `<td>${a==null?'—':a.toFixed(2)}</td><td>${a==null||!ref[t]?'—':Math.round(100*a/ref[t])+' %'}</td>`;}).join('')}</tr>`).join('')+'</table></section>';
+  // semainier
+  h+=`<section><h2>Semainier</h2><div class="scroll"><table><tr><th>Médecin</th>${C.weeks.map(w=>`<th>${w.mon.slice(5)}</th>`).join('')}</tr>`+
+   MATLIST.map(d=>`<tr><td class="l">${esc(d.code)}</td>${RES.cnt[d.code].wk.map(n=>`<td class="${n>=P.capV+P.capNG?'amb':''}">${n||''}</td>`).join('')}</tr>`).join('')+'</table></div></section>';
+  // résumé final
+  h+=`<section><h2>Résumé</h2><div>${RES.edits.length} case(s) à écrire. Statut du solveur : ${esc(RES.status)}.</div>
+   <div class="mut">Paramètres : SAU ${regroup?'regroupé avec le BIPng':'séparé du BIPng'} · plafonds hebdomadaires BIPv ${P.capV}, BIPng ${P.capNG}${regroup?'':', SAU '+P.capSAU} · plafond 36039 RN/SC ${P.w_rnsc}, autres ${P.w_autres} · coefficients PH+ ${P.coefPH}${P.etendre?' (tous bips)':' (BIPv)'}, AD/AT ${P.coefAD} · règle A ${P.regleA?'oui':'non'}, règle B ${P.regleB?'oui':'non'}.</div>
+   <div class="mut">Limites assumées : (1) l'équité porte sur les totaux de fin de fenêtre ; un déséquilibre concentré en début de fenêtre et résorbé à la fenêtre suivante n'est pas vu ; (2) pas de proratisation selon les congés ni les semaines en salle ; (3) règles spéciales MB, EK, AW non codées (✗* traité comme ✗) ; (4) tous les créneaux ouvrés sont supposés avoir les 3 sièges ; (5) l'écart d'équité affiché dans le tableau est la marge d'erreur du résultat.</div></section>`;
+  out.innerHTML=h;
+}
+function updateSend(){$('#b-send').disabled=!(RES&&(RES.edits.length||lastSent.size)&&host());}
+$('#b-run').onclick=optimize;
+$('#b-stop').onclick=()=>cancelSolve();
+$('#b-send').onclick=()=>{
+  const out=[],now=new Map();
+  RES.edits.forEach(e=>{now.set(e.id+'|'+e.col,e);out.push(e);});
+  lastSent.forEach((e,k)=>{if(!now.has(k))out.push({id:e.id,date:e.date,heure:e.heure,col:e.col,value:null});});
+  host()?.postMessage({type:'rotations:edits',edits:out},location.origin);
+  lastSent=now;$('#status').textContent=`${RES.edits.length} case(s) envoyée(s) vers la sandbox (en attente de sauvegarde).`;
+};
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  10. DONNÉES : réception de l'index, export JSON, démo
+// ═══════════════════════════════════════════════════════════════════════════════
+const host=()=>window.opener||(window.parent!==window?window.parent:null);
+function setData(d){
+  D={rows:d.rows||[],absences:d.absences||[],cols:d.medecins||[],medecins:(d.medecins||[]).map(norm)};
+  ORIG={};D.cols.forEach(c=>ORIG[norm(c)]=c);
+  if(Array.isArray(d.matriceBips)&&d.matriceBips.length){MAT=matFromHost(d.matriceBips);buildMatd();renderMatrix();}
+  RES=null;lastSent=new Map();$('#out').innerHTML='';$('#msg').textContent='';
+  const ds=D.rows.map(r=>r.date).filter(Boolean).sort();
+  $('#src').textContent=`${D.rows.length} lignes de sandbox${ds.length?` (du ${ds[0]} au ${ds[ds.length-1]})`:''}, ${D.absences.length} lignes d'absences, ${D.cols.length} neurologues.`;
+  analyse();updateSend();
+}
+window.addEventListener('message',e=>{
+  if(e.origin!==location.origin||e.data?.type!=='rotations:init')return;setData(e.data);});
+$('#f-json').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());setData(j.data&&j.data.rows?j.data:j);}catch(x){$('#msg').textContent='JSON illisible : '+x.message;}};
+$('#b-demo').onclick=()=>setData(makeDemo());
+
+// Jeu de démonstration : 6 semaines, les 2 premières « historique » avec des bips déjà distribués
+function makeDemo(){
+  let seed=20261205;const rnd=()=>{seed=(seed*1664525+1013904223)%4294967296;return seed/4294967296;};
+  const pick=a=>a[Math.floor(rnd()*a.length)];
+  const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+  const docs=MATLIST.map(d=>d.code),dispo=c=>c;
+  const orig=Object.fromEntries(MATD?Object.keys(MATD).map(c=>[c,c==='AYW'?'AyW':c]):[]);
+  const names=docs.map(c=>orig[c]||c);
+  const start='2026-11-02',NW=6,rows=[],absences=[];let id=1;
+  const idx={};
+  for(let w=0;w<NW;w++)for(let dd=0;dd<7;dd++)for(const h of ['09:00:00','14:00:00']){
+    const date=addDays(start,w*7+dd),r={id:id++,date,heure:h};POST.forEach(c=>r[c]='');rows.push(r);idx[date+'_'+h]=r;}
+  const vasc=['AYW','AND','NB','HL','FF','AT','BL','IP'].map(c=>orig[c]||c),gen=['TG','AD','AG'],hdj=['MZ','MB','EE'];
+  for(let w=0;w<NW;w++){
+    const used=new Set(),take=(list,n)=>{const out=shuffle(list.filter(x=>!used.has(x))).slice(0,n);out.forEach(x=>used.add(x));return out;};
+    const usi=take(vasc,2),unv=take(vasc,2),cp=take(gen,1),cc=take(gen,1),hd=take(hdj,2);
+    for(let dd=0;dd<5;dd++)for(const h of ['09:00:00','14:00:00']){const r=idx[addDays(start,w*7+dd)+'_'+h];
+      r.USI1=usi[0]||'';r.USI2=usi[1]||'';r.UNV1=unv[0]||'';r.UNV2=dd<4?(unv[1]||''):'';r.C_Periph=cp[0]||'';r.C_Cogn=cc[0]||'';r.HDJ1=hd[0]||'';r.HDJ2=hd[1]||'';}
+    // gardes (hors médecins de salle)
+    const gp=names.filter(n=>!used.has(n)&&!['RN','SC','LF','VPB','AC','LCL'].includes(n));
+    for(let dd=0;dd<7;dd++)for(const h of ['09:00:00','14:00:00'])idx[addDays(start,w*7+dd)+'_'+h].Garde=gp[(w*7+dd)%gp.length];
+    // boîtes de consultation
+    for(let dd=0;dd<5;dd++)for(const h of ['09:00:00','14:00:00']){const r=idx[addDays(start,w*7+dd)+'_'+h];
+      const busy=new Set(POST.map(c=>norm(r[c])).filter(Boolean));
+      shuffle(names.filter(n=>!busy.has(norm(n)))).slice(0,4).forEach((n,b)=>{r['BOX'+(b+1)]=n;});}
+    // congés
+    take(names.filter(n=>!['RN','SC','LF'].includes(n)),1).forEach(n=>{if(w>=2)for(let dd=0;dd<5;dd++)for(const h of ['09:00:00','14:00:00']){const row={date:addDays(start,w*7+dd),heure:h};row[n]='CA';absences.push(row);}});
+  }
+  const d={rows,absences,medecins:names,neurologues:[]};
+  // historique (2 premières semaines) : bips tirés au hasard parmi les médecins libres
+  const savedD=D,savedC=C;D={rows,absences,cols:names,medecins:names.map(norm)};const pr=prepare();const cc=pr.ctx;C=cc;
+  cc.weeks.slice(0,2).forEach(w=>w.ix.forEach(i=>{
+    ['BIPv','BIPng'].forEach(col=>{const t=col==='BIPv'?'v':'ng';
+      const cand=MATLIST.filter(m=>{const cell=m.cells[cc.slots[i].crIdx];const l=t==='v'?cell.v:cell.ng;return !cell.rot&&!cell.p0&&l!==LX&&!isAbs(i,m.code)&&!(cc.occ[i].get(m.code)||[]).length&&cc.cur[i].BIPv!==m.code&&cc.cur[i].BIPng!==m.code;});
+      if(cand.length){const m=pick(cand).code;cc.cur[i][col]=m;cc.slots[i].r[col]=orig[m]||m;if(col==='BIPng')cc.slots[i].r.SAU=orig[m]||m;}});}));
+  D=savedD;C=savedC;
+  return d;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+buildMatd();renderParams();renderMatrix();
+host()?.postMessage({type:'rotations:ready'},location.origin);
+</script>
+</body>
+</html>
