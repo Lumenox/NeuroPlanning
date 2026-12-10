@@ -711,7 +711,7 @@ tr.new-day td { box-shadow: inset 0 3px 0 -2px var(--gray), inset 2px 0 0 var(--
     position: sticky; top: 0; z-index: 20; flex-wrap: wrap;">
 
     <label style="color: var(--teal); font-family: 'DM Mono'; font-size: 11px;">Médecin :</label>
-    <select id="select-secr-doc" onchange="renderSecretariat()"
+    <select id="select-secr-doc" onchange="()"
       style="background: var(--navy); color: var(--white); border: 1px solid var(--teal);
              padding: 4px 8px; border-radius: 6px; font-family: 'DM Mono'; font-size: 11px;">
     </select>
@@ -720,7 +720,7 @@ tr.new-day td { box-shadow: inset 0 3px 0 -2px var(--gray), inset 2px 0 0 var(--
 
     <label style="font-family:'DM Mono'; font-size:11px; color:var(--gray);">Simulation risque salle :</label>
     <label style="position:relative; display:inline-block; width:36px; height:20px;">
-      <input type="checkbox" id="secr-sim-toggle" checked onchange="renderSecretariat()"
+      <input type="checkbox" id="secr-sim-toggle" checked onchange="()"
         style="opacity:0; width:0; height:0; position:absolute;">
       <span id="secr-sim-slider" style="
         position:absolute; inset:0; background:var(--teal-dim);
@@ -2596,7 +2596,7 @@ function onFilterChange() {
     renderSemainier();
   } else if (currentTab === 'secretariat') {
     applyFilters();
-    renderSecretariat();
+    ();
   }
   buildStats();
 }
@@ -3386,7 +3386,7 @@ switchTab = function(tab) {
   }
   if (tab === 'secretariat') {
     if (document.getElementById('select-secr-doc').options.length === 0) populateSecretariatDoc();
-    renderSecretariat();
+    ();
   }
 };
 
@@ -4731,7 +4731,7 @@ rotationsWindow.postMessage({
   congesPrevisionnels: congesPrevisionnels,
   ...extra
 }, location.origin);
-
+}
 
 
   // 2. L'outil renvoie les modifications générées
