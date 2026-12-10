@@ -685,7 +685,7 @@ function analyse(){
   const dt=i=>`${C.slots[i].r.date} ${CRLAB[C.slots[i].crIdx]}`;
   let h0=sec('Cases posées',tr.length,tr.length?`<div class="scroll"><table><tr><th>Créneau</th><th>Colonne</th><th>Médecin</th><th>Règle</th><th>Détail</th></tr>${tr.map(p=>`<tr><td>${dt(p.i)}</td><td>${p.col}</td><td>${esc(p.m)}</td><td class="l">${esc(p.why)}</td><td class="l">${esc(p.detail)}</td></tr>`).join('')}</table></div>`:'<span class="mut">Aucune.</span>',false);
   h0+=sec('Rotation PU, semaine par semaine',C.rotLog.length,C.rotLog.length?`<div class="scroll"><table><tr><th>Créneau</th><th>Résultat</th></tr>${C.rotLog.map(x=>`<tr><td>${dt(x.i)}</td><td class="l ${x.ok==='o'?'amb':''}">${esc(x.txt)}</td></tr>`).join('')}</table></div>`:'<span class="mut">Pas de rotation dans la matrice.</span>',false);
-  h0+=sec('KY (★) : posé, type BIPv ou BIPng choisi par l\'optimisation',C.forced.length,C.forced.length?C.forced.map(f=>`<div class="w i">${dt(f.i)} : ${esc(f.m)}</div>`).join(''):'<span class="mut">Aucun.</span>',false);
+  h0+=sec('palceholder_old: KY (★) : posé, type BIPv ou BIPng choisi par l\'optimisation',C.forced.length,C.forced.length?C.forced.map(f=>`<div class="w i">${dt(f.i)} : ${esc(f.m)}</div>`).join(''):'<span class="mut">Aucun.</span>',false);
   h0+=sec('Cases libérées, avec la raison',C.log.length,C.log.length?C.log.map(x=>`<div class="w ${x.l}">${esc(x.m)}</div>`).join(''):'<span class="mut">Aucune.</span>',true);
   const miss=MATLIST.filter(d=>D.medecins.length&&!D.medecins.includes(d.code)).map(d=>d.code);
   if(miss.length)h0+=`<div class="w o">Médecins de la matrice absents des colonnes de la sandbox : ${esc(miss.join(', '))}.</div>`;
@@ -735,7 +735,7 @@ function renderResult(){
     const done=RES.done[m][t];
     if(!b)return `<td>${o}</td><td class="mut">—</td><td class="mut">—</td>`;
     const ec=o-b.tg;return `<td>${o}</td><td>${b.tg.toFixed(2)}</td><td class="${o<b.lo||o>b.hi?'amb':''}">${ec>0?'+':''}${ec.toFixed(2)}</td>`;};
-  h+=`<section><h2>Tableau par médecin</h2><div class="mut">Obtenu = déjà fait + posé par l'outil, hors cases de phase 0 pour BIPng et SAU. « Total » compte tout (phase 0 comprise). Équité calculée sur toute la période envoyée.</div><div class="scroll"><table><tr><th rowspan="2">Médecin</th><th rowspan="2">Gr</th>${types.map(t=>`<th colspan="3">${TLAB[t]}</th>`).join('')}<th colspan="3">Ve après-midi</th><th rowspan="2">Total</th></tr>
+  h+=`<section><h2>Tableau par médecin</h2><div class="mut">Obtenu = déjà fait + posé par l'outil, hors cases de phase 0 pour BIPng et SAU. SAU et BIPng sont comptés une fois en "mode regroupé". « Total » compte tout (phase 0 comprise). Équité calculée sur toute la période envoyée.</div><div class="scroll"><table><tr><th rowspan="2">Médecin</th><th rowspan="2">Gr</th>${types.map(t=>`<th colspan="3">${TLAB[t]}</th>`).join('')}<th colspan="3">Ve après-midi</th><th rowspan="2">Total</th></tr>
    <tr>${types.map(()=>'<th>obtenu</th><th>cible</th><th>écart</th>').join('')}<th>obtenu</th><th>cible</th><th>écart</th></tr>`+
    MATLIST.map(d=>`<tr><td class="l">${esc(d.code)}</td><td>${d.g}</td>${types.map(t=>col(t,d.code)).join('')}${col('ve',d.code)}<td>${RES.cnt[d.code].tot}</td></tr>`).join('')+'</table></div>';
   // contrôle des coefficients par groupe
