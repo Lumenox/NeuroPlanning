@@ -652,9 +652,12 @@ function extract(sol,B,status){
   B.EX.miss.forEach(m=>{if(m.k<0||val(sol,m.k)>0.5)J.push({rank:2,txt:`${slotLbl(m.i)} : ${m.m} (★) n'a pu être posté sur aucun siège.`});});
   // compteurs finaux recalculés d'après la grille
   const isP0=(i,t)=>t==='v'?false:t==='ng'?C.p0[i].ng:C.p0[i].sau;
-  const cnt={};MATLIST.forEach(d=>cnt[d.code]={v:0,ng:0,sau:0,ve:0,tot:0,wk:C.weeks.map(()=>0)});
+  const cnt={};MATLIST.forEach(d=>cnt[d.code]={v:0,ng:0,sau:0,ve:0,tot:0,p0:0,wk:C.weeks.map(()=>0)});
   C.slots.forEach((s,i)=>types.forEach(t=>{const h=t==='ng'&&regroup?(fin[i].BIPng||fin[i].SAU):fin[i][TCOL[t]];
-    if(h&&cnt[h]){if(!isP0(i,t))cnt[h][t]++;cnt[h].tot++;cnt[h].wk[s.wi]++;if(s.crIdx===9)cnt[h].ve++;}}));
+    if(h&&cnt[h]){
+      if(!isP0(i,t))cnt[h][t]++;else cnt[h].p0++;
+      cnt[h].tot++;cnt[h].wk[s.wi]++;if(s.crIdx===9)cnt[h].ve++;}}));
+    
   B.EX.bands.forEach(b=>{const o=b.t==='ve'?cnt[b.m].ve:cnt[b.m][b.t];
     if(o<b.lo||o>b.hi)J.push({rank:6,txt:`${b.m} · ${b.t==='ve'?'vendredis après-midi':TLAB[b.t]} : ${o} obtenu pour une cible de ${b.tg.toFixed(2)} (bande ${b.lo} à ${b.hi}).`});});
   J.sort((a,b)=>a.rank-b.rank);
@@ -735,9 +738,9 @@ function renderResult(){
     const done=RES.done[m][t];
     if(!b)return `<td>${o}</td><td class="mut">—</td><td class="mut">—</td>`;
     const ec=o-b.tg;return `<td>${o}</td><td>${b.tg.toFixed(2)}</td><td class="${o<b.lo||o>b.hi?'amb':''}">${ec>0?'+':''}${ec.toFixed(2)}</td>`;};
-  h+=`<section><h2>Tableau par médecin</h2><div class="mut">Obtenu = déjà fait + posé par l'outil, hors cases de phase 0 pour BIPng et SAU. SAU et BIPng sont comptés une fois en "mode regroupé". « Total » compte tout (phase 0 comprise). Équité calculée sur toute la période envoyée.</div><div class="scroll"><table><tr><th rowspan="2">Médecin</th><th rowspan="2">Gr</th>${types.map(t=>`<th colspan="3">${TLAB[t]}</th>`).join('')}<th colspan="3">Ve après-midi</th><th rowspan="2">Total</th></tr>
+  h+=`<section><h2>Tableau par médecin</h2><div class="mut">Obtenu = déjà fait + posé par l'outil, hors cases de phase 0 pour BIPng et SAU. SAU et BIPng sont comptés une fois en "mode regroupé". « Phase 0 » = sièges posés par les règles fixes (SAU du groupe 1, rotation PU), non soumis à l'équité. Total = obtenus (BIPv + BIPng + SAU si séparé) + phase 0. La colonne Ve après-midi est un sous-ensemble, non ajoutée. « Total » compte tout (phase 0 comprise). Équité calculée sur toute la période envoyée.</div><div class="scroll"><table><tr><th rowspan="2">Médecin</th><th rowspan="2">Gr</th>${types.map(t=>`<th colspan="3">${TLAB[t]}</th>`).join('')}<th colspan="3">Ve après-midi</th><th rowspan="2">Total</th></tr>
    <tr>${types.map(()=>'<th>obtenu</th><th>cible</th><th>écart</th>').join('')}<th>obtenu</th><th>cible</th><th>écart</th></tr>`+
-   MATLIST.map(d=>`<tr><td class="l">${esc(d.code)}</td><td>${d.g}</td>${types.map(t=>col(t,d.code)).join('')}${col('ve',d.code)}<td>${RES.cnt[d.code].tot}</td></tr>`).join('')+'</table></div>';
+   MATLIST.map(d=>`<tr><td class="l">${esc(d.code)}</td><td>${d.g}</td>${types.map(t=>col(t,d.code)).join('')}${col('ve',d.code)}<td>${RES.cnt[d.code].p0||''}</td><td>${RES.cnt[d.code].tot}</td></tr>`).join('')+'</table></div>';
   // contrôle des coefficients par groupe
   const grp=[['RN, SC',m=>isRNSC(m)],['PH+ (g3)',m=>MATD[m].g===3],['AD, AT',m=>MATD[m].g===4],['Troupeau (g5)',m=>MATD[m].g===5]];
   const avg=(f,t)=>{const l=MATLIST.filter(d=>f(d.code)&&coefOf(d.code,t)>0&&RES.T[t]?.part.has(d.code));return l.length?l.reduce((a,d)=>a+RES.cnt[d.code][t],0)/l.length:null;};
