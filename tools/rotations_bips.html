@@ -60,6 +60,10 @@ progress{vertical-align:middle}
     <summary><h2>Paramètres</h2> <span class="mut">(valeurs de départ, tout est modifiable)</span></summary>
     <div id="params"></div>
     <button id="b-preset" class="ghost">Revenir aux valeurs par défaut</button>
+    <h3>Exceptions</h3>
+    <div class="mut" style="margin-bottom:6px">Un médecin reste libre malgré certaines colonnes. Exemple : <code>[{"m":"RN","slots":["Ma m","Me m"],"ignore":["BOX*"],"cost":0,"note":"RN peut faire des bips pendant ses box"}]</code>. Champs facultatifs : <code>types</code> (["v","ng","sau"]), <code>from</code> / <code>to</code> (AAAA-MM-JJ), <code>on</code> (false = désactivée). Chaque chevauchement utilisé est listé dans « À arbitrer ».</div>
+    <textarea id="exc-json" rows="7" style="width:100%;font-family:monospace;font-size:12px"></textarea>
+    <div class="row"><button id="b-exc" class="ghost">Appliquer les exceptions</button><span id="exc-msg" class="mut"></span></div>
   </details>
 </section>
 
@@ -83,13 +87,12 @@ progress{vertical-align:middle}
   <h2>Lecture des données (étapes 1 et 2, sans calcul)</h2>
   <div class="row"><label>Semaine<select id="wk"></select></label></div>
   <details open><summary><h3>Éligibilité par médecin et créneau</h3></summary>
-  <div class="legend …(ta ligne de légende, inchangée)…</div>
+  <div class="legend mut"><span style="background:#f1d6d2">✗ matrice</span><span style="background:#e9e9ee">absent / repos</span><span style="background:#dfe8f5">déjà posté (colonne)</span><span style="background:#eadcf3">bloc salle (règle A)</span><span style="background:#fbe3c8">−− / −</span><span style="background:#dff1e4">+ / ++</span></div>
   <div class="scroll" id="elig"></div></details>
   <details open><summary><h3>Grille des blocs salle (≥ 6 cases en salle sur la semaine)</h3></summary>
   <div class="scroll" id="blocs"></div></details>
   <details open><summary><h3>Phase 0 : cases posées</h3></summary>
   <div id="ph0"></div></details>
-  <div id="ph0"></div>
 </section>
 
 <section>
@@ -188,6 +191,44 @@ $('#params').onchange=e=>{
   else{const n=Number(el.value);if(Number.isFinite(n))P[k]=n;}
   saveP();analyse();
 };
+// ── Exceptions : un médecin reste libre malgré certaines colonnes (BOX…), sur certains créneaux / sièges / dates ──
+// Format affiché (zone JSON) : {m, slots, ignore, types, cost, from, to, on, note}
+//   m : code, liste de codes ou '*' · slots : ['Ma m','Me m'] ou indices 0..9 (absent = tous) · ignore : colonnes ou préfixes ('BOX*')
+//   types : ['v','ng','sau'] (absent = tous) · cost : coût du chevauchement (0 = neutre) · from, to : 'AAAA-MM-JJ' · on : false pour désactiver
+// Les lignes de la table rotation.bips_exceptions (initiales, creneaux, colonnes_ignorees, cout, date_debut, date_fin, actif) sont aussi acceptées.
+let EXC=[];const LSE='bips_exceptions_v1';
+function normExc(r){
+  const sl=r.slots??r.creneaux,ty=r.types;
+  const slots=Array.isArray(sl)&&sl.length?sl.map(x=>Number.isInteger(x)?x:CRLAB.indexOf(String(x).trim())).filter(k=>k>=0&&k<10):null;
+  const e={m:[].concat(r.m??r.initiales??'*').map(norm),slots,
+    ignore:[].concat(r.ignore??r.colonnes_ignorees??[]).map(x=>String(x).trim()).filter(Boolean),
+    types:Array.isArray(ty)&&ty.length?ty.map(x=>String(x).toLowerCase()):null,
+    cost:Number(r.cost??r.cout??0)||0,from:(r.from??r.date_debut)||null,to:(r.to??r.date_fin)||null,
+    on:(r.on??r.actif)!==false,note:r.note||'',err:''};
+  if(Array.isArray(sl)&&sl.length&&!slots.length)e.err='créneaux inconnus';
+  else if(!e.ignore.length)e.err='aucune colonne à ignorer';
+  else if(e.types&&e.types.some(x=>!['v','ng','sau'].includes(x)))e.err='types inconnus (v, ng, sau)';
+  if(e.err)e.on=false;
+  return e;
+}
+function setExc(arr,fromUi){
+  EXC=(arr||[]).map(normExc);
+  if(!fromUi)$('#exc-json').value=arr&&arr.length?JSON.stringify(arr,null,1):'';
+  const bad=EXC.map((e,i)=>e.err?`n°${i+1} : ${e.err}`:'').filter(Boolean);
+  $('#exc-msg').textContent=`${EXC.filter(e=>e.on).length} exception(s) active(s)${bad.length?' · ignorée(s) : '+bad.join(' ; '):''}`;
+  try{localStorage.setItem(LSE,JSON.stringify(arr||[]));}catch(x){}
+}
+const colMatch=(pat,c)=>{pat=pat.toUpperCase();c=c.toUpperCase();return pat.endsWith('*')?c.startsWith(pat.slice(0,-1)):c===pat;};
+const excFor=(m,k,date,c)=>EXC.find(e=>e.on&&(e.m.includes('*')||e.m.includes(m))&&(!e.slots||e.slots.includes(k))
+  &&(!e.from||date>=e.from)&&(!e.to||date<=e.to)&&e.ignore.some(p=>colMatch(p,c)));
+// l'exception couvre-t-elle ce type de siège ? (en mode regroupé, « sau » vaut « ng »)
+const exOk=(ex,t)=>!ex.types||ex.types.includes(t)||(t==='ng'&&P.sauMode!=='separe'&&ex.types.includes('sau'));
+$('#b-exc').onclick=()=>{
+  const s=$('#exc-json').value.trim();let arr=[];
+  try{arr=s?JSON.parse(s):[];if(!Array.isArray(arr))throw new Error('une liste [ … ] est attendue');}
+  catch(x){$('#exc-msg').textContent='JSON invalide : '+x.message;return;}
+  setExc(arr,true);analyse();
+};
 $('#b-preset').onclick=()=>{P=Object.assign({},PDEF);saveP();renderParams();analyse();};
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -242,19 +283,23 @@ $('#b-mx-paste').onclick=()=>{
   MAT=rows.map(c=>({codes:c[0].trim(),g:Number(c[1]),cells:c.slice(2,12).map(x=>x.trim())}));
   saveM();buildMatd();renderMatrix();analyse();$('#msg').textContent='';
 };
-// Adaptateur provisoire pour une matrice envoyée par l'index (schéma Supabase à fixer) :
-// d.matriceBips = [{initiales, groupe, creneau (0..9 ou 'Lundi_matin'…), niveau_bipv, niveau_bipng}]
-function matFromHost(rows){
+// Tables rotation.bips_* envoyées par l'index (voir sql/002) : médecins, matrice, postes fixes.
+// Les marqueurs de phase 0 (★SAU, ★, rot) viennent de bips_postes_fixes, pas de la matrice personnelle.
+function matFromRotation(med,mat,pf){
   const by=new Map();
-  rows.forEach(r=>{const c=norm(r.initiales);if(!c)return;if(!by.has(c))by.set(c,{codes:c,g:Number(r.groupe)||5,cells:Array(10).fill('')});
-    const k=Number.isInteger(r.creneau)?r.creneau:CRENEAUX.indexOf(r.creneau);if(k<0||k>9)return;
-    const v=r.niveau_bipv??'',n=r.niveau_bipng??'';by.get(c).cells[k]=(v===n)?String(v):`v${v}/ng${n}`;});
+  med.filter(m=>m.actif!==false).sort((x,y)=>(x.ordre||0)-(y.ordre||0))
+    .forEach(m=>by.set(norm(m.initiales),{codes:norm(m.initiales),g:Number(m.groupe)||5,cells:Array(10).fill('')}));
+  mat.forEach(r=>{const x=by.get(norm(r.initiales)),k=Number(r.creneau);if(!x||!(k>=0&&k<=9))return;
+    const v=r.niveau_bipv||'.',n=r.niveau_bipng||'.';x.cells[k]=(v===n)?v:`v${v}/ng${n}`;});
+  pf.forEach(r=>{const x=by.get(norm(r.initiales)),k=Number(r.creneau);if(!x||!(k>=0&&k<=9))return;
+    x.cells[k]=r.role==='SAU'?'★SAU':r.role==='CHOIX'?'★':(r.rot_type==='alt'?'rot (alt)':'rot (ng)');});
   return [...by.values()];
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  3. PRÉPARATION (créneaux, absences, repos, occupation, blocs salle)
 // ═══════════════════════════════════════════════════════════════════════════════
+let SRC='',PMAJ='';
 let D={rows:[],absences:[],cols:[],medecins:[]},ORIG={},C=null,RES=null,lastSent=new Map(),running=false;
 function seatTypes(){return P.sauMode==='separe'?['v','ng','sau']:['v','ng'];}
 const TCOL={v:'BIPv',ng:'BIPng',sau:'SAU'};
@@ -271,33 +316,40 @@ function prepare(){
   const weeks=[...wk.entries()].map(([mon,ix])=>({mon,ix}));
   slots.forEach((s,i)=>{s.wi=weeks.findIndex(w=>w.ix.includes(i));});
   const cur=slots.map(s=>({BIPv:norm(s.r.BIPv),BIPng:norm(s.r.BIPng),SAU:norm(s.r.SAU)}));
-  const occ=slots.map(s=>{const o=new Map();POST.forEach(c=>{if(SEAT_COLS.includes(c))return;const v=norm(s.r[c]);if(v){if(!o.has(v))o.set(v,[]);o.get(v).push(c);}});return o;});
+  const ign=slots.map(()=>new Map());   // médecin -> {cols ignorées, exception}
+  const occ=slots.map((s,i)=>{const o=new Map();POST.forEach(c=>{if(SEAT_COLS.includes(c))return;const v=norm(s.r[c]);if(!v)return;
+    const ex=excFor(v,s.crIdx,s.r.date,c);
+    if(ex){const g=ign[i].get(v)||{cols:[],ex};g.cols.push(c);ign[i].set(v,g);return;}
+    if(!o.has(v))o.set(v,[]);o.get(v).push(c);});return o;});
   // blocs salle : ≥ SEUIL_FIXE cases dans les colonnes de salle sur la semaine (comme prepare() de rotations_multi, mais pour tous les médecins)
   const bloc={};
   weeks.forEach((w,wi)=>{const cnt={};
     w.ix.forEach(i=>ROOM_COLS.forEach(c=>{const v=norm(slots[i].r[c]);if(!v)return;const o=(cnt[v]??={});const g=c.replace(/\d+$|_.*$/,'');o[g]=(o[g]||0)+1;}));
     Object.entries(cnt).forEach(([m,byG])=>{const n=Object.values(byG).reduce((a,b)=>a+b,0);if(n<SEUIL_FIXE)return;
       const room=Object.entries(byG).sort((a,b)=>b[1]-a[1])[0][0];(bloc[m]??={})[wi]={room,n};});});
-  return{ctx:{slots,absent,repos,weeks,cur,orig:cur.map(x=>({...x})),occ,bloc,p0:slots.map(()=>({ng:false,sau:false})),placed:[],log:[],forced:[],rotLog:[]}};
+  return{ctx:{slots,absent,repos,weeks,cur,orig:cur.map(x=>({...x})),occ,ign,bloc,p0:slots.map(()=>({ng:false,sau:false})),placed:[],log:[],forced:[],rotLog:[]}};
 }
 const isAbs=(i,m)=>C.absent.get(C.slots[i].key)?.has(m)||C.repos.get(C.slots[i].key)?.has(m);
-// raison pour laquelle un médecin n'est pas libre à un créneau ('' = libre)
-function whyBusy(i,m){
+// raison pour laquelle un médecin n'est pas libre à un créneau ('' = libre) ; les colonnes de siège ne comptent pas ici
+function whyBusy(i,m,t){
   const k=C.slots[i].key,oc=C.occ[i].get(m)||[];
   if(C.absent.get(k)?.has(m))return 'absent : une absence est saisie à ce créneau dans la sandbox';
   if(C.repos.get(k)?.has(m))return 'en repos de garde : il a une garde la veille à ce créneau';
   if(oc.length)return 'déjà posté à ce créneau en '+oc.join(', ');
+  const ig=C.ign[i].get(m);
+  if(ig&&t&&!exOk(ig.ex,t))return `déjà posté en ${ig.cols.join(', ')} (l'exception ne couvre pas le siège ${TLAB[t]})`;
   return '';
 }
 const freeForP0=(i,m)=>!whyBusy(i,m);
-  
 const slotLbl=i=>{const s=C.slots[i];return `${s.r.date} ${CRLAB[s.crIdx]}`;};
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  4. PHASE 0 : cases figées (SAU du groupe 1, rotation PU, KY)
 // ═══════════════════════════════════════════════════════════════════════════════
 function putSeat(i,col,m,why,detail){
-  if(C.cur[i][col])return false;C.cur[i][col]=m;C.placed.push({i,col,m,why,detail:detail||''});return true;}
+  if(C.cur[i][col])return false;C.cur[i][col]=m;
+  const ig=C.ign[i].get(m)&&!(C.occ[i].get(m)||[]).length?C.ign[i].get(m):null;   // posé malgré une colonne ignorée (exception)
+  C.placed.push({i,col,m,why,exc:ig,detail:(detail||'')+(ig?` ; chevauchement toléré avec ${ig.cols.join(', ')} (exception${ig.ex.note?' : '+ig.ex.note:''})`:'')});return true;}
 function phase0(){
   const regroup=P.sauMode!=='separe';
   // 1. SAU du groupe 1 (★SAU dans la matrice) ; en mode regroupé, le BIPng du même créneau suit
@@ -306,7 +358,7 @@ function phase0(){
     C.slots.forEach((s,i)=>{if(s.crIdx!==k)return;
       const holds=C.cur[i].SAU===d.code;
       if(!holds&&C.cur[i].SAU)return;                       // SAU déjà tenu par quelqu'un d'autre : intact
-      const why=whyBusy(i,d.code);
+      const why=whyBusy(i,d.code,regroup?'ng':'sau');
       if(why){if(!holds)C.log.push({l:'o',m:`${slotLbl(i)} : SAU de ${d.code} libéré, repris par l'optimisation. Raison : ${why}.`});return;}
       if(!holds)putSeat(i,'SAU',d.code,'SAU groupe 1',`${d.code} est marqué ★SAU en ${CRLAB[k]} dans la matrice`);
       if(regroup&&!C.cur[i].BIPng)putSeat(i,'BIPng',d.code,'BIPng associé au SAU','mode regroupé : le BIPng suit le SAU');
@@ -325,10 +377,10 @@ function phase0(){
         if(alt)lcl=C.cur[i].BIPv===d.code?'ng':'v';
         rl('i',`déjà en place : ${d.code}${alt?' ('+(C.cur[i].BIPv===d.code?'BIPv':'BIPng')+')':''} ; le cycle repart de là`);return;}
       const d=rotDocs[pos];
-      if(!d){pos=(pos+1)%L;rl('i',"semaine sans PU (XX) : trou laissé à l'optimisation");return;}
+      if(!d){pos=(pos+1)%L;rl('i',"semaine sans PU (XX) : trou laissé à l'optimisation");return;}   // trou rempli en phase 1
       const alt=d.cells[rotK].rot==='alt',type=alt?lcl:'ng',col=type==='v'?'BIPv':'BIPng';
       if(C.cur[i][col]){rl('o',`${d.code} attendu, mais ${col} déjà rempli par ${C.cur[i][col]} : le cycle avance sans poser personne`);pos=(pos+1)%L;return;}
-      const why=whyBusy(i,d.code);
+      const why=whyBusy(i,d.code,type);
       if(why){const msg=`passage PU de ${d.code} libéré, repris par l'optimisation. Raison : ${why}`;
         C.log.push({l:'o',m:`${slotLbl(i)} : ${msg}.`});rl('o',msg);pos=(pos+1)%L;return;}
       putSeat(i,col,d.code,'rotation PU',`cycle ${rotDocs.map(x=>x.code).join(' → ')} → XX${alt?' ; alternance LCL : '+(type==='v'?'BIPv':'BIPng + SAU'):''}`);
@@ -444,14 +496,18 @@ function elig(i,m,t){
   const lvl=t==='v'?cell.v:cell.ng;if(lvl===LX)return null;
   if(t==='sau'&&d.g===2)return null;
   if(isAbs(i,m))return null;
-  let cost=levCost(lvl),A=false,B=-1;
+  let cost=levCost(lvl),A=false,B=-1,X=null;
   const oc=C.occ[i].get(m)||[];
   if(oc.length){
     if(!P.regleB||s.half!=='a')return null;
     B=duoOf(i,m,oc);if(B<0)return null;cost+=P.c_B;
-  }else if(P.regleA&&C.bloc[m]?.[s.wi]){A=true;cost+=P.c_A;}
+  }else{
+    const ig=C.ign[i].get(m);                                // colonnes ignorées par une exception
+    if(ig){if(!exOk(ig.ex,t))return null;cost+=ig.ex.cost;X=ig.ex;}
+    if(P.regleA&&C.bloc[m]?.[s.wi]){A=true;cost+=P.c_A;}
+  }
   if(constSeats(i,m)>0&&s.half==='a')return null;
-  return{cost,A,B,lvl};
+  return{cost,A,B,lvl,X};
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -468,7 +524,7 @@ function build(){
     if(holder(i,t))return;
     const arr=[];
     MATLIST.forEach(d=>{const e=elig(i,d.code,t);if(!e)return;
-      const k=M.v(0,1,true,e.cost),r={k,m:d.code,i,t,cost:e.cost,A:e.A,B:e.B,lvl:e.lvl};
+      const k=M.v(0,1,true,e.cost),r={k,m:d.code,i,t,cost:e.cost,A:e.A,B:e.B,X:e.X,lvl:e.lvl};
       V.push(r);arr.push(r);push(byMI,d.code+'|'+i,r);push(byMT,d.code+'|'+t,r);});
     const ev=M.v(0,1,true,P.c_vide);EX.empties.push({k:ev,i,t});
     const co={[ev]:1};arr.forEach(r=>co[r.k]=1);M.con(co,1,1);
@@ -582,6 +638,12 @@ function extract(sol,B,status){
     if(r.t==='ng'&&regroup&&!fin[r.i].SAU){fin[r.i].SAU=r.m;src[r.i].SAU='p1';}
     if(r.A){flag[r.i][col]='A';J.push({rank:4,txt:`${slotLbl(r.i)} · ${TLAB[r.t]} : ${r.m} est en bloc salle cette semaine (règle A, trou dans un bloc, ${P.c_A}).`});}
     if(r.B>=0){flag[r.i][col]='B';J.push({rank:4,txt:`${slotLbl(r.i)} · ${TLAB[r.t]} : ${r.m} est aussi posté en salle (règle B, double poste en duo, ${P.c_B}).`});}});
+  B.V.forEach(r=>{if(val(sol,r.k)<0.5||!r.X)return;const g=C.ign[r.i].get(r.m),col=TCOL[r.t];
+    flag[r.i][col]=flag[r.i][col]||'X';
+    J.push({rank:7,txt:`${slotLbl(r.i)} · ${TLAB[r.t]} : ${r.m} est aussi posté en ${g?g.cols.join(', '):'?'} (exception${r.X.note?' : '+r.X.note:''}${r.X.cost?', coût '+r.X.cost:''}).`});});
+  const seenX=new Set();
+  C.placed.forEach(p=>{if(!p.exc||seenX.has(p.i+'|'+p.m))return;seenX.add(p.i+'|'+p.m);
+    J.push({rank:7,txt:`${slotLbl(p.i)} : ${p.m} posé (${p.why}) alors qu'il est aussi en ${p.exc.cols.join(', ')} (exception${p.exc.ex.note?' : '+p.exc.ex.note:''}).`});});
   B.EX.empties.forEach(e=>{if(val(sol,e.k)>0.5){J.push({rank:1,txt:`${slotLbl(e.i)} : siège ${TLAB[e.t]} vide (${P.c_vide}).`});}});
   B.EX.u.forEach(u=>{if(val(sol,u.k)>0.5)J.push({rank:2,txt:`${C.slots[u.im].r.date} : ${u.m} en BIPv matin et après-midi (${P.c_vm}).`});});
   B.EX.w.forEach(w=>{if(val(sol,w.k)>0.5){if(w.rn)J.push({rank:9,txt:`${slotLbl(w.i)} : ${w.m} cumule SAU, BIPng et BIPv (36039 voulu pour RN/SC).`});
@@ -623,7 +685,7 @@ function analyse(){
   const dt=i=>`${C.slots[i].r.date} ${CRLAB[C.slots[i].crIdx]}`;
   let h0=sec('Cases posées',tr.length,tr.length?`<div class="scroll"><table><tr><th>Créneau</th><th>Colonne</th><th>Médecin</th><th>Règle</th><th>Détail</th></tr>${tr.map(p=>`<tr><td>${dt(p.i)}</td><td>${p.col}</td><td>${esc(p.m)}</td><td class="l">${esc(p.why)}</td><td class="l">${esc(p.detail)}</td></tr>`).join('')}</table></div>`:'<span class="mut">Aucune.</span>',false);
   h0+=sec('Rotation PU, semaine par semaine',C.rotLog.length,C.rotLog.length?`<div class="scroll"><table><tr><th>Créneau</th><th>Résultat</th></tr>${C.rotLog.map(x=>`<tr><td>${dt(x.i)}</td><td class="l ${x.ok==='o'?'amb':''}">${esc(x.txt)}</td></tr>`).join('')}</table></div>`:'<span class="mut">Pas de rotation dans la matrice.</span>',false);
-  h0+=sec("KY (★) : posé, type BIPv ou BIPng choisi par l'optimisation",C.forced.length,C.forced.length?C.forced.map(f=>`<div class="w i">${dt(f.i)} : ${esc(f.m)}</div>`).join(''):'<span class="mut">Aucun.</span>',false);
+  h0+=sec('KY (★) : posé, type BIPv ou BIPng choisi par l\'optimisation',C.forced.length,C.forced.length?C.forced.map(f=>`<div class="w i">${dt(f.i)} : ${esc(f.m)}</div>`).join(''):'<span class="mut">Aucun.</span>',false);
   h0+=sec('Cases libérées, avec la raison',C.log.length,C.log.length?C.log.map(x=>`<div class="w ${x.l}">${esc(x.m)}</div>`).join(''):'<span class="mut">Aucune.</span>',true);
   const miss=MATLIST.filter(d=>D.medecins.length&&!D.medecins.includes(d.code)).map(d=>d.code);
   if(miss.length)h0+=`<div class="w o">Médecins de la matrice absents des colonnes de la sandbox : ${esc(miss.join(', '))}.</div>`;
@@ -643,7 +705,8 @@ function renderElig(){
     else if(oc.length){cls='s-pos';txt=oc[0];}
     else{const a=cell.v,b=cell.ng;txt=a===b?LEVSYM[a]:`v${LEVSYM[a]}/ng${LEVSYM[b]}`;
       const mn=Math.min(a===LX?0:a,b===LX?0:b),mx=Math.max(a,b);cls=mn<=-2?'s-m2':mn===-1?'s-m1':mx===2?'s-p2':mx===1?'s-p1':'s-0';
-      if(C.bloc[d.code]?.[wi]){cls='bloc';txt+=' ▣';}}
+      if(C.bloc[d.code]?.[wi]){cls='bloc';txt+=' ▣';}
+      if(C.ign[i].get(d.code))txt+=' ⚑';}
     const h=['BIPv','BIPng','SAU'].filter(c=>C.cur[i][c]===d.code);
     if(h.length)txt+=' ['+h.join('+')+']';
     return `<td class="${cls}">${esc(txt)}</td>`;}).join('')}</tr>`).join('');
@@ -657,7 +720,7 @@ function renderResult(){
   const reds=RES.J.filter(j=>j.rank<9),infos=RES.J.filter(j=>j.rank===9);
   h+=`<section><h2>À arbitrer (${reds.length})</h2>${reds.length?reds.map(j=>`<div class="w ${j.rank<=3?'r':'o'}">${esc(j.txt)}</div>`).join(''):'<span class="ok">Aucune entorse aux règles.</span>'}
    ${infos.length?`<h3>Informations</h3>${infos.map(j=>`<div class="w i">${esc(j.txt)}</div>`).join('')}`:''}
-   <div class="mut" style="margin-top:6px">Ordre des derniers recours, du moins grave au plus grave : plafond hebdomadaire, règle B (surcumul salle) et règle A (trou dans un bloc), cumul 36039, BIPv matin et après-midi, siège vide. Les écarts d'équité (rang 6) sont listés avec eux.</div></section>`;
+   <div class="mut" style="margin-top:6px">Les chevauchements tolérés par une exception (rang 7) sont à vérifier. Ordre des derniers recours, du moins grave au plus grave : plafond hebdomadaire, règle B (surcumul salle) et règle A (trou dans un bloc), cumul 36039, BIPv matin et après-midi, siège vide. Les écarts d'équité (rang 6) sont listés avec eux.</div></section>`;
   // grille par semaine
   h+=`<section><h2>Distribution par semaine</h2><div class="legend mut"><span style="background:#fff;font-style:italic;outline:1px dashed #999">déjà rempli</span><span style="background:#dfe8f5">phase 0</span><span>phase 1</span><span style="background:#fdf0dc">règle A ou B</span><span style="background:#f1d6d2">siège vide</span></div>`;
   C.weeks.forEach((w,wi)=>{
@@ -686,7 +749,7 @@ function renderResult(){
    MATLIST.map(d=>`<tr><td class="l">${esc(d.code)}</td>${RES.cnt[d.code].wk.map(n=>`<td class="${n>=P.capV+P.capNG?'amb':''}">${n||''}</td>`).join('')}</tr>`).join('')+'</table></div></section>';
   // résumé final
   h+=`<section><h2>Résumé</h2><div>${RES.edits.length} case(s) à écrire. Statut du solveur : ${esc(RES.status)}.</div>
-   <div class="mut">Paramètres : SAU ${regroup?'regroupé avec le BIPng':'séparé du BIPng'} · plafonds hebdomadaires BIPv ${P.capV}, BIPng ${P.capNG}${regroup?'':', SAU '+P.capSAU} · plafond 36039 RN/SC ${P.w_rnsc}, autres ${P.w_autres} · coefficients PH+ ${P.coefPH}${P.etendre?' (tous bips)':' (BIPv)'}, AD/AT ${P.coefAD} · règle A ${P.regleA?'oui':'non'}, règle B ${P.regleB?'oui':'non'}.</div>
+   <div class="mut">Paramètres : SAU ${regroup?'regroupé avec le BIPng':'séparé du BIPng'} · plafonds hebdomadaires BIPv ${P.capV}, BIPng ${P.capNG}${regroup?'':', SAU '+P.capSAU} · plafond 36039 RN/SC ${P.w_rnsc}, autres ${P.w_autres} · coefficients PH+ ${P.coefPH}${P.etendre?' (tous bips)':' (BIPv)'}, AD/AT ${P.coefAD} · règle A ${P.regleA?'oui':'non'}, règle B ${P.regleB?'oui':'non'} · exceptions actives ${EXC.filter(e=>e.on).length}${PMAJ?' · paramètres Supabase modifiés le '+esc(String(PMAJ).slice(0,10)):''}.</div>
    <div class="mut">Limites assumées : (1) l'équité porte sur les totaux de fin de fenêtre ; un déséquilibre concentré en début de fenêtre et résorbé à la fenêtre suivante n'est pas vu ; (2) pas de proratisation selon les congés ni les semaines en salle ; (3) règles spéciales MB, EK, AW non codées (✗* traité comme ✗) ; (4) tous les créneaux ouvrés sont supposés avoir les 3 sièges ; (5) l'écart d'équité affiché dans le tableau est la marge d'erreur du résultat.</div></section>`;
   out.innerHTML=h;makeFoldable(out);
 }
@@ -708,10 +771,13 @@ const host=()=>window.opener||(window.parent!==window?window.parent:null);
 function setData(d){
   D={rows:d.rows||[],absences:d.absences||[],cols:d.medecins||[],medecins:(d.medecins||[]).map(norm)};
   ORIG={};D.cols.forEach(c=>ORIG[norm(c)]=c);
-  if(Array.isArray(d.matriceBips)&&d.matriceBips.length){MAT=matFromHost(d.matriceBips);buildMatd();renderMatrix();}
+  SRC='';
+  if(Array.isArray(d.bipsMedecins)&&d.bipsMedecins.length){MAT=matFromRotation(d.bipsMedecins,d.bipsMatrice||[],d.bipsPostesFixes||[]);saveM();buildMatd();renderMatrix();SRC+=' Matrice : Supabase.';}
+  if(d.bipsParametres&&d.bipsParametres.valeurs){P=Object.assign({},PDEF,d.bipsParametres.valeurs);PMAJ=d.bipsParametres.updated_at||'';saveP();renderParams();SRC+=' Paramètres : Supabase.';}
+  if(Array.isArray(d.bipsExceptions)){setExc(d.bipsExceptions);SRC+=` Exceptions : Supabase (${d.bipsExceptions.length}).`;}
   RES=null;lastSent=new Map();$('#out').innerHTML='';$('#msg').textContent='';
   const ds=D.rows.map(r=>r.date).filter(Boolean).sort();
-  $('#src').textContent=`${D.rows.length} lignes de sandbox${ds.length?` (du ${ds[0]} au ${ds[ds.length-1]})`:''}, ${D.absences.length} lignes d'absences, ${D.cols.length} neurologues.`;
+  $('#src').textContent=`${D.rows.length} lignes de sandbox${ds.length?` (du ${ds[0]} au ${ds[ds.length-1]})`:''}, ${D.absences.length} lignes d'absences, ${D.cols.length} neurologues.${SRC}`;
   analyse();updateSend();
 }
 window.addEventListener('message',e=>{
@@ -769,6 +835,7 @@ function makeFoldable(root){
     sec.appendChild(d);
   });
 }
+try{const s=localStorage.getItem(LSE);if(s)setExc(JSON.parse(s));else setExc([]);}catch(e){setExc([]);}
 buildMatd();renderParams();renderMatrix();makeFoldable(document);
 host()?.postMessage({type:'rotations:ready'},location.origin);
 </script>
