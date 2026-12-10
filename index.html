@@ -1275,7 +1275,7 @@ let isSandboxBrushMode = false;
 let pendingPushDiff = []; // [{ sandboxRow, realRow, colKey, sandboxVal, realVal, hasConflict, conflictInfo }]
 
 let rotationsWindow = null; // Variable globale dans la sandbox pour stocker la fenêtre ou iframe de l'outil
-
+let rotationsToolKind = '';
 
 
 async function doLogin() {
@@ -4625,35 +4625,55 @@ async function deleteSandbox() {
   }
 }
 	
-//logique JavaScript pour ouvrir l'outil et gérer postMessage
+//logique JavaScript pour ouvrir l'outil et gérer pe
 function openRotationsTool() {
   if (!currentSandboxMeta) {
     toast('Veuillez activer une sandbox avant de lancer le générateur.', 'warning');
     return;
   }
+  rotationsToolKind = 'rotations';
   // Ouverture dans un nouvel onglet/fenêtre
   rotationsWindow = window.open('tools/rotations_multi.html', 'rotations_tool');   //rotations_usi_unv
 }
-//logique JavaScript pour ouvrir l'outil et gérer postMessage
+//logique JavaScript pour ouvrir l'outil et gérer pe
 function openRotBipTool() {
   if (!currentSandboxMeta) {
     toast('Veuillez activer une sandbox avant de lancer le générateur.', 'warning');
     return;
   }
+  rotationsToolKind = 'bips';
   // Ouverture dans un nouvel onglet/fenêtre
   rotationsWindow = window.open('tools/rotations_bips.html', 'rotations_bip_tool');   //rotations_usi_unv
 }
-//logique JavaScript pour ouvrir l'outil et gérer postMessage
+//logique JavaScript pour ouvrir l'outil et gérer pe
 function openRemplacementTool() {
   if (!currentSandboxMeta) {
     toast('Veuillez activer une sandbox avant de lancer le générateur.', 'warning');
     return;
   }
+  rotationsToolKind = 'remplacement';
   // Ouverture dans un nouvel onglet/fenêtre
   rotationsWindow = window.open('tools/rotations_remplacement.html', 'remplacement_tool');   //rotations_usi_unv
 }
 
-// Écouteur de messages postMessage provenant de rotations_usi_unv.html
+async function chargerBips() {
+  const q = t => _supabase.schema('rotation').from(t).select('*');
+  const [med, mat, pf, exc, par] = await Promise.all([
+    q('bips_medecins').order('ordre'),
+    q('bips_matrice'),
+    q('bips_postes_fixes'),
+    q('bips_exceptions'),
+    q('bips_parametres').eq('id', 'defaut').maybeSingle()
+  ]);
+  [med, mat, pf, exc, par].forEach(r => { if (r.error) console.warn('rotation.bips', r.error.message); });
+  return {
+    bipsMedecins: med.data || [], bipsMatrice: mat.data || [],
+    bipsPostesFixes: pf.data || [], bipsExceptions: exc.data || [],
+    bipsParametres: par.data || null
+  };
+}
+	
+// Écouteur de messages pe provenant de rotations_usi_unv.html
 window.addEventListener('message', async (e) => {
   // Sécurité origine
   if (e.origin !== location.origin) return;
@@ -4701,15 +4721,18 @@ window.addEventListener('message', async (e) => {
       toast('Congés prévisionnels non chargés : ' + err.message, 'warning');
     }
     // Envoi des données vers rotations_usi_unv.html
-    rotationsWindow.postMessage({
-      type: 'rotations:init',
-      rows: rows,
-      absences: absences,
-      medecins: medecins,
-	  neurologues: listeMedecins,
-	congesPrevisionnels: congesPrevisionnels 
-    }, location.origin);
-  }
+	const extra = (rotationsToolKind === 'bips') ? await chargerBips() : {};
+rotationsWindow.postMessage({
+  type: 'rotations:init',
+  rows: rows,
+  absences: absences,
+  medecins: medecins,
+  neurologues: listeMedecins,
+  congesPrevisionnels: congesPrevisionnels,
+  ...extra
+}, location.origin);
+
+
 
   // 2. L'outil renvoie les modifications générées
   if (data.type === 'rotations:edits') {
