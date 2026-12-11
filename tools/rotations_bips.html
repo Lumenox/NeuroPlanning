@@ -310,6 +310,10 @@ function prepare(){
   if(!slots.length)return{err:'Aucune ligne de planning reçue.'};
   const absent=new Map();
   D.absences.forEach(a=>D.cols.forEach(c=>{if(a[c]&&String(a[c]).trim()){const k=a.date+'_'+a.heure;if(!absent.has(k))absent.set(k,new Set());absent.get(k).add(norm(c));}}));
+  // congés prévisionnels (gardes.conges_previsionnels) : absent tous les créneaux ouvrés de [date_debut, date_fin]
+  const conge=new Map();
+  (D.conges||[]).forEach(c=>{const m=norm(c.initiales),a=String(c.date_debut||'').slice(0,10),b=String(c.date_fin||c.date_debut||'').slice(0,10);if(!m||!a)return;
+    slots.forEach(s=>{const d=s.r.date;if(d>=a&&d<=b){if(!conge.has(s.key))conge.set(s.key,new Set());conge.get(s.key).add(m);}});});
   const repos=new Map();
   D.rows.forEach(r=>{const g=norm(r.Garde);if(!g)return;const k=nextDay(r.date)+'_'+r.heure;if(!repos.has(k))repos.set(k,new Set());repos.get(k).add(g);});
   const wk=new Map();slots.forEach((s,i)=>{const m=monday(s.r.date);if(!wk.has(m))wk.set(m,[]);wk.get(m).push(i);});
@@ -327,13 +331,14 @@ function prepare(){
     w.ix.forEach(i=>ROOM_COLS.forEach(c=>{const v=norm(slots[i].r[c]);if(!v)return;const o=(cnt[v]??={});const g=c.replace(/\d+$|_.*$/,'');o[g]=(o[g]||0)+1;}));
     Object.entries(cnt).forEach(([m,byG])=>{const n=Object.values(byG).reduce((a,b)=>a+b,0);if(n<SEUIL_FIXE)return;
       const room=Object.entries(byG).sort((a,b)=>b[1]-a[1])[0][0];(bloc[m]??={})[wi]={room,n};});});
-  return{ctx:{slots,absent,repos,weeks,cur,orig:cur.map(x=>({...x})),occ,ign,bloc,p0:slots.map(()=>({ng:false,sau:false})),placed:[],log:[],forced:[],rotLog:[]}};
+  return{ctx:{slots,absent,conge,repos,weeks,cur,orig:cur.map(x=>({...x})),occ,ign,bloc,p0:slots.map(()=>({ng:false,sau:false})),placed:[],log:[],forced:[],rotLog:[]}};
 }
-const isAbs=(i,m)=>C.absent.get(C.slots[i].key)?.has(m)||C.repos.get(C.slots[i].key)?.has(m);
+const isAbs=(i,m)=>C.absent.get(C.slots[i].key)?.has(m)||C.conge.get(C.slots[i].key)?.has(m)||C.repos.get(C.slots[i].key)?.has(m);
 // raison pour laquelle un médecin n'est pas libre à un créneau ('' = libre) ; les colonnes de siège ne comptent pas ici
 function whyBusy(i,m,t){
   const k=C.slots[i].key,oc=C.occ[i].get(m)||[];
   if(C.absent.get(k)?.has(m))return 'absent : une absence est saisie à ce créneau dans la sandbox';
+  if(C.conge.get(k)?.has(m))return 'en congé prévisionnel (gardes.conges_previsionnels)';
   if(C.repos.get(k)?.has(m))return 'en repos de garde : il a une garde la veille à ce créneau';
   if(oc.length)return 'déjà posté à ce créneau en '+oc.join(', ');
   const ig=C.ign[i].get(m);
@@ -700,7 +705,7 @@ function renderElig(){
     const i=w.ix.find(j=>C.slots[j].crIdx===k);if(i===undefined)return '<td></td>';
     const cell=d.cells[k];let cls='s-0',txt='·';
     const oc=C.occ[i].get(d.code)||[];
-    if(isAbs(i,d.code)){cls='s-abs';txt=C.absent.get(C.slots[i].key)?.has(d.code)?'abs':'repos';}
+    if(isAbs(i,d.code)){cls='s-abs';txt=(C.absent.get(C.slots[i].key)?.has(d.code)||C.conge.get(C.slots[i].key)?.has(d.code))?'abs':'repos';}
     else if(cell.p0==='SAU'){cls='s-p2';txt='★SAU';}
     else if(cell.p0==='CHOIX'){cls='s-p2';txt='★';}
     else if(cell.rot){cls='s-p2';txt='rot';}
@@ -772,7 +777,7 @@ $('#b-send').onclick=()=>{
 // ═══════════════════════════════════════════════════════════════════════════════
 const host=()=>window.opener||(window.parent!==window?window.parent:null);
 function setData(d){
-  D={rows:d.rows||[],absences:d.absences||[],cols:d.medecins||[],medecins:(d.medecins||[]).map(norm)};
+  D={rows:d.rows||[],absences:d.absences||[],conges:d.congesPrevisionnels||[],cols:d.medecins||[],medecins:(d.medecins||[]).map(norm)};
   ORIG={};D.cols.forEach(c=>ORIG[norm(c)]=c);
   SRC='';
   if(Array.isArray(d.bipsMedecins)&&d.bipsMedecins.length){MAT=matFromRotation(d.bipsMedecins,d.bipsMatrice||[],d.bipsPostesFixes||[]);saveM();buildMatd();renderMatrix();SRC+=' Matrice : Supabase.';}
@@ -780,7 +785,7 @@ function setData(d){
   if(Array.isArray(d.bipsExceptions)){setExc(d.bipsExceptions);SRC+=` Exceptions : Supabase (${d.bipsExceptions.length}).`;}
   RES=null;lastSent=new Map();$('#out').innerHTML='';$('#msg').textContent='';
   const ds=D.rows.map(r=>r.date).filter(Boolean).sort();
-  $('#src').textContent=`${D.rows.length} lignes de sandbox${ds.length?` (du ${ds[0]} au ${ds[ds.length-1]})`:''}, ${D.absences.length} lignes d'absences, ${D.cols.length} neurologues.${SRC}`;
+  $('#src').textContent=`${D.rows.length} lignes de sandbox${ds.length?` (du ${ds[0]} au ${ds[ds.length-1]})`:''}, ${D.absences.length} lignes d'absences, ${D.conges.length} congés prévisionnels, ${D.cols.length} neurologues.${SRC}`;
   analyse();updateSend();
 }
 window.addEventListener('message',e=>{
